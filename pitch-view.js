@@ -1,9 +1,11 @@
 import {
-  W, H, ACTIVE_ID, tickMatch, movePlayer, requestPass, kickBall, kickType, skipMatchInterval,
+  W, H, ACTIVE_ID, tickMatch, requestPass, drivePlayer, kickAction, pressPlayer, tacklePlayer,
+  skipMatchInterval, choosePracticeStep, resetPracticeStep,
 } from './match.js';
+import { drawPlayerSprite, drawBallSprite, drawGoalArt } from './match-art.js';
+import { MatchAudio } from './match-audio.js';
 
 const FIELD_TILT = 0.88;
-const FONT = 'Inter, Arial, sans-serif';
 const COLORS = {
   lime: '#d9ff76',
   stripe: '#2a714f',
@@ -13,18 +15,6 @@ const COLORS = {
 const MATCH_EVENTS = {
   goal: 'ГОЛ', save: 'СЕЙВ', tackle: 'ОТБОР', miss: 'МИМО',
   offside: 'ВНЕ ИГРЫ', out: 'АУТ', corner: 'УГЛОВОЙ',
-};
-const CUES = {
-  kick: [136, 0.08, 'triangle', 0.18],
-  receive: [96, 0.055, 'sine', 0.12],
-  tackle: [78, 0.085, 'triangle', 0.13],
-  save: [102, 0.13, 'triangle', 0.19],
-  miss: [128, 0.12, 'sine', 0.10],
-  corner: [366, 0.13, 'sine', 0.105],
-  offside: [710, 0.14, 'sine', 0.11],
-  out: [450, 0.12, 'sine', 0.09],
-  whistle: [1060, 0.22, 'sine', 0.14],
-  call: [270, 0.08, 'sine', 0.09],
 };
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const pos = (p) => Math.min(90, Math.floor(p || 0));
@@ -51,57 +41,6 @@ function turfTexture() {
     ctx.fillRect(px, py, index % 4 ? 1 : 2, 1);
   }
   return tile;
-}
-
-class MatchAudio {
-  enabled = false;
-  audio = null;
-
-  toggle() {
-    this.enabled = !this.enabled;
-    if (this.enabled) {
-      const Context = window.AudioContext || window.webkitAudioContext;
-      if (Context && !this.audio) this.audio = new Context();
-      this.audio?.resume().catch(() => {});
-      this.play('call');
-    }
-    return this.enabled;
-  }
-
-  play(kind) {
-    if (!this.enabled || this.audio?.state !== 'running') return;
-    if (kind === 'goal') {
-      [392, 523, 659, 784].forEach((note, index) => this.tone(note, .26, 'triangle', .17, index * .085));
-      return;
-    }
-    if (CUES[kind]) this.tone(...CUES[kind]);
-  }
-
-  tone(freq, length, style, volume, delay = 0) {
-    const start = this.audio.currentTime + delay;
-    const oscillator = this.audio.createOscillator();
-    const gain = this.audio.createGain();
-    oscillator.type = style;
-    oscillator.frequency.setValueAtTime(freq, start);
-    oscillator.frequency.exponentialRampToValueAtTime(freq * .76, start + length);
-    gain.gain.setValueAtTime(.001, start);
-    gain.gain.exponentialRampToValueAtTime(volume * .24, start + .014);
-    gain.gain.exponentialRampToValueAtTime(.001, start + length);
-    oscillator.connect(gain).connect(this.audio.destination);
-    oscillator.start(start);
-    oscillator.stop(start + length + .01);
-  }
-
-  dispose() {
-    this.audio?.close().catch(() => {});
-  }
-}
-
-function screenToField(camera, x, y) {
-  return [
-    (x - camera.width / 2) / camera.scale + camera.x,
-    (y - camera.height / 2) / (camera.scale * FIELD_TILT) + camera.y,
-  ];
 }
 
 function fieldToScreen(camera, x, y) {
@@ -203,135 +142,37 @@ function drawField(ctx, texture) {
     ctx.fill();
   }
   ctx.globalAlpha = 1;
-  for (const x of [-2.25, W]) drawGoal(ctx, x);
-}
-
-function drawGoal(ctx, x) {
-  const depth = 2.25;
-  const y = H / 2 - 3.66;
-  ctx.fillStyle = '#10342a';
-  ctx.globalAlpha = .65;
-  ctx.fillRect(x + .18, y + .42, depth, 7.4);
-  ctx.fillStyle = '#d7e8d1';
-  ctx.globalAlpha = .18;
-  ctx.fillRect(x, y, depth, 7.32);
-  ctx.strokeStyle = COLORS.white;
-  ctx.lineWidth = .07;
-  ctx.globalAlpha = .48;
-  ctx.beginPath();
-  for (let by = y + .45; by < y + 7.32; by += .45) {
-    ctx.moveTo(x, by);
-    ctx.lineTo(x + depth, by);
-  }
-  for (let bx = x + .45; bx < x + depth; bx += .45) {
-    ctx.moveTo(bx, y);
-    ctx.lineTo(bx, y + 7.32);
-  }
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-  ctx.lineWidth = .24;
-  ctx.strokeRect(x, y, depth, 7.32);
-}
-
-function circle(ctx, x, y, radius, fill) {
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function pill(ctx, x, y, w, h, radius) {
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
+  for (const x of [0, W]) drawGoalArt(ctx, { x, y: H / 2 - 3.66, depth: 2.45, width: 7.32, direction: x === 0 ? -1 : 1 });
 }
 
 function drawAthlete(ctx, camera, p, user, elapsed, shirt, controlled) {
   const [x, y] = fieldToScreen(camera, p.x, p.y);
-  const r = clamp(camera.scale * 1.36, 4.6, 12.5);
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(r, r);
-  ctx.fillStyle = '#071d14a8';
-  ctx.beginPath();
-  ctx.ellipse(.44, .42, 1.02, .54, .23, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = controlled ? '#e2ff9d28' : '#f7fff01f';
-  ctx.beginPath();
-  ctx.ellipse(0, .3, 1.17, .72, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const r = clamp(camera.scale * 1.22, 5, 16);
   if (controlled) {
     ctx.strokeStyle = COLORS.lime;
-    ctx.lineWidth = .13;
+    ctx.fillStyle = '#d9ff7639';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(0, .3, 1.25, .79, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + r * .34, r * 1.24, r * .87, 0, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.fill();
   }
-  const heading = Number.isFinite(p.heading) ? p.heading : p.side === 'home' ? 0 : Math.PI;
-  const speed = Math.min(1, Math.hypot(p.vx || 0, p.vy || 0) / 6);
-  const step = Math.sin(elapsed / (134 - speed * 50) + p.number) * .28 * speed;
+  const athleteSkin = ['#dcb48a', '#b57c58', '#8e5939', '#ecbf91'][(p.number || 0) % 4];
   const appearance = String(user?.appearance || '');
-  const skinTone = controlled ? (['#dcb48a', '#b57c58', '#ecbf91'][Number(appearance)] || '#dcb48a') : ['#dcb48a', '#b57c58', '#8e5939', '#ecbf91'][(p.number || 0) % 4];
-  ctx.rotate(heading + Math.PI / 2);
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = p.role === 'gk' ? '#1b293c' : '#10201c';
-  ctx.lineWidth = .31;
-  ctx.beginPath();
-  ctx.moveTo(-.30, .20);
-  ctx.lineTo(-.35, .77 + step);
-  ctx.moveTo(.30, .20);
-  ctx.lineTo(.35, .77 - step);
-  ctx.stroke();
-  ctx.lineWidth = .23;
-  ctx.strokeStyle = '#e9ecdf';
-  ctx.beginPath();
-  ctx.moveTo(-.35, .76 + step);
-  ctx.lineTo(-.38, .90 + step);
-  ctx.moveTo(.35, .76 - step);
-  ctx.lineTo(.38, .90 - step);
-  ctx.stroke();
-  ctx.strokeStyle = '#13291f';
-  ctx.lineWidth = .16;
-  ctx.fillStyle = p.role === 'gk' ? (p.side === 'home' ? '#e1be56' : '#b0a7f0') : shirt;
-  pill(ctx, -.68, -.42, 1.36, .94, .31);
-  ctx.fill();
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,.62)';
-  ctx.lineWidth = .09;
-  ctx.beginPath();
-  ctx.moveTo(-.56, -.20);
-  ctx.lineTo(-.47, -.33);
-  ctx.moveTo(.56, -.20);
-  ctx.lineTo(.47, -.33);
-  ctx.stroke();
-  circle(ctx, -.72, .12 + step / 2, .16, skinTone);
-  circle(ctx, .72, .12 - step / 2, .16, skinTone);
-  circle(ctx, 0, -.52, .33, '#13211e');
-  circle(ctx, .01, -.57, .26, skinTone);
-  ctx.restore();
-
-  if (!controlled && r >= 6.6 && p.number) {
-    const paleKit = p.side === 'away' && p.role !== 'gk';
-    ctx.fillStyle = paleKit ? '#332c45' : '#ffffffde';
-    ctx.font = '800 ' + Math.max(6, r * .79) + 'px ' + FONT;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = '#001609';
-    ctx.shadowBlur = paleKit ? 0 : 2;
-    ctx.fillText(p.number, x, y + r * .10);
-    ctx.shadowBlur = 0;
-  }
+  const skin = controlled && /dark|tan|03|3|4|5/.test(appearance) ? '#a96944' : athleteSkin;
+  const heading = Number.isFinite(p.heading) ? p.heading : p.side === 'home' ? 0 : Math.PI;
+  drawPlayerSprite(ctx, {
+    x, y, r, heading, speed: Math.hypot(p.vx || 0, p.vy || 0), elapsed, number: p.number,
+    kit: shirt, skin, goalkeeper: p.role === 'gk', side: p.side, paleKit: p.side === 'away' && p.role !== 'gk',
+    pose: p.pose, sprinting: p.sprinting,
+  });
   if (controlled) {
-    const markerY = y - r - 6;
+    const markerY = y - r - 9;
     ctx.fillStyle = COLORS.lime;
     ctx.beginPath();
-    ctx.moveTo(x, markerY + 6);
-    ctx.lineTo(x - 5.2, markerY - 1);
-    ctx.lineTo(x + 5.2, markerY - 1);
+    ctx.moveTo(x, markerY + 6.5);
+    ctx.lineTo(x - 5.3, markerY - 1);
+    ctx.lineTo(x + 5.3, markerY - 1);
     ctx.closePath();
     ctx.fill();
   }
@@ -340,17 +181,19 @@ function drawAthlete(ctx, camera, p, user, elapsed, shirt, controlled) {
 function drawBall(ctx, camera, ball, elapsed) {
   const [x, y] = fieldToScreen(camera, ball.x, ball.y);
   const trail = ball.trail || [];
-  const radius = clamp(camera.scale * .53, 2.8, 5.4);
+  const radius = clamp(camera.scale * .49, 3.3, 7.5);
   if (!ball.ownerId && trail.length > 1) {
     for (let index = 1; index < trail.length; index++) {
       const [x1, y1] = fieldToScreen(camera, trail[index - 1].x, trail[index - 1].y);
       const [x2, y2] = fieldToScreen(camera, trail[index].x, trail[index].y);
+      const z1 = (trail[index - 1].z || 0) * camera.scale * .64;
+      const z2 = (trail[index].z || 0) * camera.scale * .64;
       const alpha = 1 - index / (trail.length + 1);
       ctx.lineWidth = radius * .55 * alpha;
       ctx.strokeStyle = ball.kind === 'shot' ? 'rgba(252,237,157,' + alpha * .9 + ')' : 'rgba(255,255,214,' + alpha * .72 + ')';
       ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
+      ctx.moveTo(x1, y1 - z1);
+      ctx.lineTo(x2, y2 - z2);
       ctx.stroke();
     }
   }
@@ -364,63 +207,66 @@ function drawBall(ctx, camera, ball, elapsed) {
     ctx.arc(x, y, radius + 1 + (1 - fade) * 8, 0, Math.PI * 2);
     ctx.stroke();
   }
-  circle(ctx, x + 1.7, y + 2.8, radius * 1.07, '#071c16aa');
-  circle(ctx, x, y, radius, '#fcfae9');
-  circle(ctx, x - radius * .04, y + radius * .14, radius * .32, '#333e33');
-  const angle = ball.ownerId ? 0 : elapsed / 75;
-  circle(ctx, x + Math.cos(angle) * radius * .68, y + Math.sin(angle) * radius * .65, radius * .16, '#455447');
+  drawBallSprite(ctx, {
+    x, y, r: radius, z: (ball.z || 0) * camera.scale * .64,
+    spin: ball.ownerId ? 0 : elapsed / 90, elapsed, kind: ball.kind,
+  });
+  if (ball.landing && (ball.z > .18 || ball.vz > 0) && !ball.ownerId) {
+    const [lx, ly] = fieldToScreen(camera, ball.landing.x, ball.landing.y);
+    ctx.strokeStyle = '#ffe197a9';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.ellipse(lx, ly, 7, 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 }
 
-function drawAim(ctx, camera, state, user, gesture) {
-  if (!user || !gesture || gesture.distance < 6) return;
-  const [startX, startY] = fieldToScreen(camera, user.x, user.y);
-  const { dx, dy, power } = gesture;
-  const norm = Math.hypot(dx, dy) || 1;
-  const isShot = kickType(state, dx, dy, power) === 'shot';
-  const length = 11 + power * 30;
-  const [rawX, rawY] = fieldToScreen(camera, user.x + dx / norm * length, user.y + dy / norm * length);
-  const rayX = rawX - startX;
-  const rayY = rawY - startY;
-  const limitX = rayX > 0 ? (camera.width - 6 - startX) / rayX : (6 - startX) / rayX;
-  const limitY = rayY > 0 ? (camera.height - 6 - startY) / rayY : (6 - startY) / rayY;
-  const visible = clamp(Math.min(1, rayX ? limitX : 1, rayY ? limitY : 1), 0, 1);
-  const endX = startX + rayX * visible;
-  const endY = startY + rayY * visible;
-  const color = isShot ? '#ffe095' : COLORS.lime;
-  const angle = Math.atan2(endY - startY, endX - startX);
+function drawAim(ctx, camera, user, aim) {
+  if (!user || !aim) return;
+  const [x, y] = fieldToScreen(camera, user.x, user.y);
+  const direction = aim.direction || [Math.cos(user.heading), Math.sin(user.heading)];
+  const length = (7 + aim.power * 13) * camera.scale;
+  const angle = Math.atan2(direction[1] * FIELD_TILT, direction[0]);
+  const start = camera.scale * 1.6;
+  const tipX = x + Math.cos(angle) * length;
+  const tipY = y + Math.sin(angle) * length;
+  const color = aim.kind === 'shot' ? '#ffd695' : aim.kind === 'cross' ? '#a8e8fd' : COLORS.lime;
   ctx.save();
-  ctx.shadowColor = '#0b2414';
-  ctx.shadowBlur = 6;
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
-  ctx.lineWidth = 2.3;
+  ctx.lineWidth = 2.2;
+  ctx.globalAlpha = .88;
+  ctx.setLineDash(aim.kind === 'cross' ? [4, 5] : []);
   ctx.beginPath();
-  ctx.moveTo(startX, startY);
-  ctx.lineTo(endX, endY);
+  ctx.moveTo(x + Math.cos(angle) * start, y + Math.sin(angle) * start);
+  ctx.lineTo(tipX, tipY);
   ctx.stroke();
+  ctx.setLineDash([]);
   ctx.beginPath();
-  ctx.moveTo(endX, endY);
-  ctx.lineTo(endX - 11 * Math.cos(angle - .50), endY - 11 * Math.sin(angle - .50));
-  ctx.lineTo(endX - 11 * Math.cos(angle + .50), endY - 11 * Math.sin(angle + .50));
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(tipX - 10 * Math.cos(angle - .55), tipY - 10 * Math.sin(angle - .55));
+  ctx.lineTo(tipX - 10 * Math.cos(angle + .55), tipY - 10 * Math.sin(angle + .55));
   ctx.closePath();
   ctx.fill();
-  const barW = 48;
-  const barX = clamp(startX + 13, 9, camera.width - barW - 9);
-  const barY = clamp(startY - 28, 8, camera.height - 15);
-  pill(ctx, barX, barY, barW, 6, 3);
-  ctx.fillStyle = '#10281f';
-  ctx.fill();
-  pill(ctx, barX + 1, barY + 1, (barW - 2) * power, 4, 2);
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.font = '800 10px ' + FONT;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'bottom';
-  ctx.fillText(isShot ? 'УДАР' : 'ПАС', barX, barY - 3);
   ctx.restore();
 }
 
-function paint(ctx, texture, camera, state, teams, user, gesture, target, elapsed, flash) {
+function drawSpot(ctx, camera, position, elapsed) {
+  if (!position) return;
+  const [x, y] = fieldToScreen(camera, position.x, position.y);
+  const radius = Math.max(12, (position.radius || 2.1) * camera.scale);
+  ctx.fillStyle = '#d9ff762d';
+  ctx.strokeStyle = '#d9ff76b5';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([6, 5]);
+  ctx.beginPath();
+  ctx.ellipse(x, y, radius + Math.sin(elapsed / 220) * 2.5, (radius + Math.sin(elapsed / 220) * 2.5) * FIELD_TILT, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function paint(ctx, texture, camera, state, teams, user, aim, elapsed, flash) {
   const { width, height, scale, dpr } = camera;
   if (!width || !height || !scale) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -434,31 +280,14 @@ function paint(ctx, texture, camera, state, teams, user, gesture, target, elapse
   ctx.restore();
 
   const active = state.players.find((p) => p.id === ACTIVE_ID);
+  if (state.practice && !state.practice.stageComplete && !state.practice.completed) drawSpot(ctx, camera, state.practice.target, elapsed);
   const players = [...state.players].sort((a, b) => a.y - b.y);
   for (const p of players) {
     drawAthlete(ctx, camera, p, user, elapsed,
       p.side === 'home' ? teams.homeShirt : teams.awayShirt, p.id === ACTIVE_ID && state.onPitch);
   }
   if (state.ball && state.phase === 'live') drawBall(ctx, camera, state.ball, elapsed);
-  if (active && state.phase === 'live') {
-    // The target marker goes under the aim graphic so the held gesture stays legible.
-    if (target && !gesture) {
-      const [tx, ty] = fieldToScreen(camera, target.x, target.y);
-      const [x, y] = fieldToScreen(camera, active.x, active.y);
-      ctx.strokeStyle = '#d9ff76ba';
-      ctx.lineWidth = 1.1;
-      ctx.setLineDash([3, 6]);
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(tx, ty);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.arc(tx, ty, 5 + Math.sin(elapsed / 120) * 1.1, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    if (gesture?.canKick && state.ball?.ownerId === ACTIVE_ID) drawAim(ctx, camera, state, active, gesture);
-  }
+  if (active && state.phase === 'live' && state.ball?.ownerId === ACTIVE_ID) drawAim(ctx, camera, active, aim);
 
   const vignette = ctx.createRadialGradient(width / 2, height / 2, height * .32, width / 2, height / 2, width * .67);
   vignette.addColorStop(0, '#00150a00');
@@ -472,77 +301,149 @@ function paint(ctx, texture, camera, state, teams, user, gesture, target, elapse
   }
 }
 
+const ICON = {
+  pause: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 5v14m6-14v14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  events: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  sprint: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m13 3-7 11h6l-1 7 7-11h-6l1-7Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+  pass: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 18 18 5m-8 0h8v8" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  shot: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="6.5" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.5v4m0 11v4m-9.5-9.5h4m11 0h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  cross: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2.5 18c4-8 9-12 18-12m-5-3 5.5 3-4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  tackle: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 4 7 3v5c0 3-3 6-7 8-4-2-7-5-7-8V7l7-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+
 const MARKUP = `
 <section class="match-view" aria-label="Матч">
-  <header class="match-toolbar">
-    <button class="match-link" type="button" data-match="exit"><span aria-hidden="true">←</span> Карьера</button>
-    <div class="match-competition" data-match="competition"></div>
-    <button class="match-link match-audio" type="button" data-match="audio" aria-pressed="false">Звук выкл.</button>
-  </header>
-  <div class="match-scoreboard" aria-label="Счёт">
-    <div class="match-team match-team-home">
-      <span class="match-shirt" data-match="home-badge" aria-hidden="true"></span>
-      <span><strong data-match="home-name"></strong><small>ДОМА</small></span>
+  <canvas aria-label="Интерактивное футбольное поле" data-match="canvas"></canvas>
+  <div class="match-hud">
+    <button class="match-icon match-pause" type="button" data-match="pause" aria-label="Пауза">${ICON.pause}</button>
+    <div class="match-scoreboard" aria-label="Счёт">
+      <span class="match-team"><i data-match="home-badge" aria-hidden="true"></i><strong data-match="home-name"></strong></span>
+      <span class="match-score" data-match="score"></span>
+      <span class="match-team match-team-away"><i data-match="away-badge" aria-hidden="true"></i><strong data-match="away-name"></strong></span>
+      <span class="match-clock" data-match="clock"></span>
     </div>
-    <div class="match-score-box">
-      <div class="match-score" data-match="score"></div>
-      <div class="match-clock" data-match="clock"></div>
-    </div>
-    <div class="match-team match-team-away">
-      <span><strong data-match="away-name"></strong><small>В ГОСТЯХ</small></span>
-      <span class="match-shirt" data-match="away-badge" aria-hidden="true"></span>
+    <button class="match-icon match-events-toggle" type="button" data-match="events" aria-expanded="false" aria-label="Ход матча и статистика">${ICON.events}</button>
+  </div>
+  <div class="match-context">
+    <div class="match-pill"><span data-match="status"></span><span class="match-direction" data-match="direction"></span></div>
+    <div class="match-player-readout"><b data-match="rating">6.2</b><span data-match="player-name"></span></div>
+  </div>
+  <div class="match-field-flash" data-match="flash" hidden></div>
+  <div class="match-drill" data-match="drill" hidden>
+    <div class="match-drill-step" data-match="drill-step"></div>
+    <h2 data-match="drill-title"></h2>
+    <p data-match="drill-hint"></p>
+    <div class="match-drill-buttons">
+      <button class="match-quiet" data-match="retry" type="button">Заново</button>
+      <button class="match-action" data-match="drill-next" type="button" hidden>Дальше</button>
     </div>
   </div>
-  <div class="match-columns">
-    <div class="match-field-card">
-      <div class="match-field-header">
-        <span class="match-live" data-match="status"></span>
-        <span class="match-direction" data-match="direction"></span>
-      </div>
-      <div class="match-surface" data-match="surface">
-        <canvas aria-label="Интерактивное футбольное поле" data-match="canvas"></canvas>
-        <div class="match-field-flash" data-match="flash" hidden></div>
-      </div>
-      <div class="match-controls">
-        <div class="match-player-readout">
-          <span class="match-rating" data-match="rating">6.0</span>
-          <div><strong data-match="player-name"></strong><small data-match="rating-label">ОЦЕНКА</small></div>
-        </div>
-        <button class="match-action" type="button" data-match="action"></button>
-      </div>
-    </div>
-    <aside class="match-aside">
-      <section class="match-note" aria-label="Ситуация на поле">
-        <div class="match-note-kicker" data-match="note-kicker"></div>
-        <h2 data-match="episode"></h2>
-        <p data-match="hint"></p>
-        <div class="match-notice" data-match="notice" hidden></div>
-      </section>
-      <section class="match-feed-panel" aria-label="События матча">
-        <h2>Ход матча</h2>
-        <ol class="match-feed" data-match="feed"></ol>
-      </section>
-    </aside>
+  <div class="match-episode" data-match="episode" hidden></div>
+  <aside class="match-panel" data-match="panel" aria-label="Ход матча и статистика" hidden>
+    <header><h2>Ход матча</h2><button class="match-quiet" type="button" data-match="close-events" aria-label="Закрыть ход матча">×</button></header>
+    <ol class="match-feed" data-match="feed"></ol>
+    <dl class="match-mini-stats" data-match="stats"></dl>
+  </aside>
+  <div class="match-intermission" data-match="intermission" hidden>
+    <span class="match-intermission-label" data-match="intermission-label"></span>
+    <strong data-match="intermission-title"></strong>
+    <button class="match-action" type="button" data-match="action"></button>
   </div>
+  <div class="match-deck" data-match="deck" hidden>
+    <div class="match-stick-zone">
+      <div class="match-stamina" aria-label="Выносливость"><i data-match="stamina"></i></div>
+      <div class="match-stick" data-match="stick" role="group" aria-label="Джойстик движения">
+        <span class="match-stick-guides" aria-hidden="true"></span>
+        <span class="match-stick-knob" data-match="knob" aria-hidden="true"></span>
+      </div>
+      <span class="match-key match-stick-key" aria-hidden="true">W A S D</span>
+      <button class="match-control match-sprint" data-control="sprint" type="button" aria-label="Спринт">
+        ${ICON.sprint}<strong>Спринт</strong><small class="match-key">Shift</small>
+      </button>
+    </div>
+    <div class="match-actions" aria-label="Действия">
+      <button class="match-control match-cross" data-control="cross" type="button">
+        ${ICON.cross}<strong>Подача</strong><small class="match-key">C</small>
+      </button>
+      <button class="match-control match-shot" data-control="shot" type="button">
+        ${ICON.shot}<strong>Удар</strong><small class="match-key">X</small>
+      </button>
+      <button class="match-control match-pass" data-control="pass" type="button">
+        <span class="match-action-icon" data-match="action-icon">${ICON.pass}</span><strong data-match="action-label">Пас</strong><small class="match-key">Пробел</small>
+      </button>
+      <button class="match-control match-press" data-control="press" type="button" hidden>
+        ${ICON.arrow}<strong>Прессинг</strong><small class="match-key">X</small>
+      </button>
+    </div>
+  </div>
+  <dialog class="match-modal" data-match="modal">
+    <form method="dialog">
+      <p class="match-modal-kicker">ПАУЗА</p>
+      <h2 data-match="modal-title">Пауза</h2>
+      <div class="match-modal-actions">
+        <button class="match-action" type="button" data-match="resume">Продолжить</button>
+        <button class="match-quiet" type="button" data-match="audio" aria-pressed="false"></button>
+        <button class="match-quiet" type="button" data-match="assistance" aria-pressed="true"></button>
+        <button class="match-quiet" type="button" data-match="vibration" aria-pressed="true"></button>
+        <button class="match-quiet" type="button" data-match="fullscreen" hidden>На весь экран</button>
+        <button class="match-quiet" type="button" data-match="exit">Сохранить и выйти</button>
+      </div>
+      <p class="match-modal-guide">
+        <span>Джойстик задаёт направление. Короткий пас идёт в ноги, удержание даёт передачу на ход. Удерживайте удар или подачу для силы.</span>
+        <span class="match-key">Клавиши WASD или стрелки, пробел, X, C и Shift.</span>
+      </p>
+    </form>
+  </dialog>
 </section>`;
 
-function gameStatus(match, ownsBall) {
-  if (match.phase === 'fulltime') return ['Финальный свисток', 'Матч завершён', 'Итоги матча и оценка доступны в отчёте.'];
-  if (match.phase === 'halftime') return ['Перерыв', 'Первый тайм окончен', 'После паузы команды меняются сторонами.'];
-  if (match.phase === 'live') {
-    return ['Вы на поле', ownsBall ? 'Мяч у вас' : 'Игра без мяча',
-      ownsBall ? 'Коснитесь поля, чтобы повести мяч. Свайп от игрока задаёт направление и силу.' :
-        'Коснитесь свободной зоны, чтобы открыться или перекрыть линию паса.'];
+const CONTROL_KEYS = {
+  Space: 'pass', KeyX: 'shot', KeyC: 'cross', ShiftLeft: 'sprint', ShiftRight: 'sprint',
+};
+const MOVE_KEYS = {
+  KeyW: [0, -1], ArrowUp: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0],
+  KeyS: [0, 1], ArrowDown: [0, 1], KeyD: [1, 0], ArrowRight: [1, 0],
+};
+const PREF_KEY = 'extra-time-match-prefs';
+const POWER_TIME = 680;
+const HAPTICS = { kick: 12, receive: 8, tackle: 16, save: 19, goal: [24, 34, 30], whistle: 15 };
+const normalized = (x, y) => {
+  const size = Math.max(1, Math.hypot(x, y));
+  return [x / size, y / size];
+};
+
+function flags(match) {
+  const owner = match.players.find((line) => line.id === match.ball?.ownerId);
+  return {
+    active: match.phase === 'live' && !match.practice?.completed && !match.practice?.stageComplete,
+    own: owner?.id === ACTIVE_ID,
+    teammate: Boolean(owner && owner.id !== ACTIVE_ID && owner.side === match.ownSide),
+    opponent: Boolean(owner && owner.side !== match.ownSide),
+  };
+}
+
+function preferences() {
+  try {
+    return { audio: false, assistance: true, vibration: true, ...JSON.parse(localStorage.getItem(PREF_KEY)) };
+  } catch {
+    return { audio: false, assistance: true, vibration: true };
   }
-  if (!match.onPitch) return ['Вы в запасе', 'Смотрите с бровки', 'Тренер решит, когда выпустить вас. Можно перейти к выходу или финальному свистку.'];
-  return ['Матч идёт', 'Между эпизодами', 'Время ускорено. Камера приблизится, когда вы сможете повлиять на игру.'];
+}
+
+function persistPreferences(prefs) {
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify(prefs));
+  } catch { /* Playback is independent of access to browser preferences. */ }
+}
+
+function fullScreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement;
 }
 
 function updateFeed(feed, match) {
-  const events = match.events.slice(-5).reverse();
+  const events = match.events.slice(-8).reverse();
   if (!events.length) {
     const placeholder = document.createElement('li');
-    placeholder.className = 'match-feed-empty';
     placeholder.textContent = 'Первый свисток';
     feed.replaceChildren(placeholder);
     return;
@@ -551,9 +452,7 @@ function updateFeed(feed, match) {
     const li = document.createElement('li');
     const clock = document.createElement('time');
     const description = document.createElement('span');
-    const category = MATCH_EVENTS[type];
-    li.className = 'match-feed-item';
-    if (category) li.dataset.event = type;
+    if (MATCH_EVENTS[type]) li.dataset.event = type;
     clock.textContent = pos(minute) + '′';
     description.textContent = text;
     li.append(clock, description);
@@ -561,14 +460,29 @@ function updateFeed(feed, match) {
   }));
 }
 
+function updateStats(stats, match) {
+  const lines = [
+    ['Минуты', match.minutesPlayed],
+    ['Точные пасы', (match.stats.passes || 0) + '/' + (match.stats.passAttempts || 0)],
+    ['Удары', match.stats.shots],
+    ['Отборы', match.stats.tackles],
+    ['Перехваты', match.stats.interceptions],
+  ];
+  stats.replaceChildren(...lines.flatMap(([label, count]) => {
+    const name = document.createElement('dt');
+    const value = document.createElement('dd');
+    name.textContent = label;
+    value.textContent = count || 0;
+    return [name, value];
+  }));
+}
+
 export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFinish, onExit, onComplete }) {
   root.innerHTML = MARKUP;
   const ownIsHome = match.clubId === (match.home?.id ?? match.home);
-  const home = ownIsHome ? clubs?.own : clubs?.opp;
-  const away = ownIsHome ? clubs?.opp : clubs?.own;
-  const homeClub = home || match.home;
-  const awayClub = away || match.away;
-  const homeShirt = mainColor(homeClub, '#f0f3db');
+  const homeClub = (ownIsHome ? clubs?.own : clubs?.opp) || match.home;
+  const awayClub = (ownIsHome ? clubs?.opp : clubs?.own) || match.away;
+  const homeShirt = mainColor(homeClub, '#6dba42');
   const awayShirt = safeColor(awayClub?.awayColor, '#f3edc6');
   const teams = { homeShirt, awayShirt };
   const lookup = (name) => element(root, '[data-match="' + name + '"]');
@@ -578,26 +492,46 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   const texture = ctx?.createPattern(turfTexture(), 'repeat');
   const audio = new MatchAudio();
   const camera = { x: W / 2, y: H / 2, scale: 0, width: 0, height: 0, dpr: 1 };
-  const ui = {
-    status: lookup('status'), score: lookup('score'), clock: lookup('clock'),
-    direction: lookup('direction'), rating: lookup('rating'), ratingLabel: lookup('rating-label'),
-    kicker: lookup('note-kicker'), episode: lookup('episode'), hint: lookup('hint'),
-    notice: lookup('notice'), action: lookup('action'), feed: lookup('feed'), flash: lookup('flash'),
-  };
+  const prefs = preferences();
+  const keyInputs = new Set();
+  const controlButtons = Object.fromEntries([...root.querySelectorAll('[data-control]')].map(button => [button.dataset.control, button]));
+  const holds = new Map();
+  const cleanup = [];
+  const ui = Object.fromEntries([
+    'status', 'score', 'clock', 'direction', 'rating', 'episode', 'action', 'feed', 'flash', 'stats',
+    'deck', 'intermission', 'intermission-label', 'intermission-title', 'drill', 'drill-title', 'drill-step',
+    'drill-hint', 'drill-next', 'retry', 'panel', 'stick', 'knob', 'action-icon', 'action-label',
+    'stamina', 'modal', 'audio', 'vibration', 'assistance', 'events', 'fullscreen', 'modal-title',
+  ].map(name => [name, lookup(name)]));
   const now = () => performance.now();
   let flash = null;
-  let target = null;
-  let gesture = null;
+  let stickId = null;
+  let stickVector = [0, 0];
+  let direction = null;
+  let charge = null;
+  let queuedKick = null;
   let raf = 0;
   let lastTime = now();
+  let paused = false;
   let previousVisuals = '';
   let previousFeed = '';
-  let activeAction = '';
+  let previousStats = '';
+  let previousPassMode = '';
   let completed = false;
   let disposed = false;
 
+  function listen(node, type, handler, options) {
+    node.addEventListener(type, handler, options);
+    cleanup.push(() => node.removeEventListener(type, handler, options));
+  }
+
+  function activePlayer() {
+    return match.players.find((line) => line.id === ACTIVE_ID);
+  }
+
   function resize() {
-    const { width, height } = canvas.getBoundingClientRect();
+    const bounds = canvas.getBoundingClientRect();
+    const { width, height } = bounds;
     const dpr = Math.min(2.5, window.devicePixelRatio || 1);
     if (width <= 0 || height <= 0 || (width === camera.width && height === camera.height && dpr === camera.dpr)) return;
     Object.assign(camera, { width, height, dpr });
@@ -607,20 +541,17 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   }
   const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
   resizeObserver?.observe(canvas);
-  window.addEventListener('resize', resize);
+  listen(window, 'resize', resize);
+  if (window.visualViewport) listen(window.visualViewport, 'resize', resize);
 
-  setText(lookup('home-name'), homeClub?.name || homeClub?.label || 'Хозяева');
-  setText(lookup('away-name'), awayClub?.name || awayClub?.label || 'Гости');
-  setText(lookup('home-badge'), clubInitials(homeClub));
-  setText(lookup('away-badge'), clubInitials(awayClub));
+  setText(lookup('home-name'), clubInitials(homeClub));
+  setText(lookup('away-name'), clubInitials(awayClub));
+  lookup('home-name').title = homeClub?.name || '';
+  lookup('away-name').title = awayClub?.name || '';
   lookup('home-badge').style.setProperty('--team-shirt', homeShirt);
   lookup('away-badge').style.setProperty('--team-shirt', awayShirt);
-  setText(lookup('competition'), 'Северная лига' + (Number.isFinite(match.round) ? ' · Тур ' + (match.round + 1) : ''));
-  setText(lookup('player-name'), player?.name || 'Ваш футболист');
-
-  function activePlayer() {
-    return match.players.find((p) => p.id === ACTIVE_ID);
-  }
+  setText(lookup('player-name'), player?.name || match.player?.name || 'Ваш футболист');
+  match.aimAssist = prefs.assistance;
 
   function checkpoint() {
     onCheckpoint?.(match);
@@ -632,171 +563,377 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
 
   function cue(kind) {
     audio.play(kind);
+    if (prefs.vibration && HAPTICS[kind] && typeof navigator.vibrate === 'function') navigator.vibrate(HAPTICS[kind]);
     if (MATCH_EVENTS[kind]) flash = { kind, at: now() };
   }
   const hooks = { checkpoint, cue };
 
+  function updatePassIcon(mode) {
+    if (mode === previousPassMode) return;
+    previousPassMode = mode;
+    const [label, icon] = mode === 'tackle' ? ['Отбор', ICON.tackle] :
+      mode === 'request' ? ['Пас мне', ICON.pass] : ['Пас', ICON.pass];
+    setText(ui['action-label'], label);
+    ui['action-icon'].innerHTML = icon;
+  }
+
   function updateUi(ts) {
-    const ownsBall = match.ball?.ownerId === ACTIVE_ID;
-    const matchOwns = match.players.find((line) => line.id === match.ball?.ownerId)?.side === (ownIsHome ? 'home' : 'away');
+    const state = flags(match);
+    const practice = match.practice;
+    const active = state.active;
+    const currentAction = state.own ? 'pass' : state.teammate ? 'request' : 'tackle';
     const feedToken = [match.events.length, match.events.at(-1)?.text].join('\0');
-    if (previousFeed !== feedToken) {
+    if (previousFeed !== feedToken && !ui.panel.hidden) {
       previousFeed = feedToken;
       updateFeed(ui.feed, match);
     }
-    const [phaseLabel, fallbackTitle, fallbackHint] = gameStatus(match, ownsBall);
-    const active = match.phase === 'live';
-    const status = active && ownsBall ? 'Мяч у вас' : phaseLabel;
-    const title = active ? match.episode?.title || fallbackTitle : fallbackTitle;
-    const hint = active && !ownsBall ? match.episode?.hint || fallbackHint : fallbackHint;
-    const notice = active ? match.episode?.notice || '' : '';
-    const action = match.phase === 'fulltime' ? 'report' :
-      (match.phase === 'halftime' || match.phase === 'sim') ? 'skip' :
-        (active && matchOwns && !ownsBall) ? 'request' : 'waiting';
-    const alert = flash && ts - flash.at < 1130 ? MATCH_EVENTS[flash.kind] || '' : '';
-    const minute = pos(match.minute) + '′';
+    const statsToken = [match.minutesPlayed, ...(match.stats ? Object.values(match.stats) : [])].join('\0');
+    if (previousStats !== statsToken && !ui.panel.hidden) {
+      previousStats = statsToken;
+      updateStats(ui.stats, match);
+    }
+    const status = practice ? 'Тренировка' : match.phase === 'fulltime' ? 'Матч завершён' :
+      match.phase === 'halftime' ? 'Перерыв' : match.phase === 'live' ? (state.own ? 'Мяч у вас' : 'Вы на поле') :
+        match.onPitch ? 'Идёт матч' : 'Вы в запасе';
+    const alert = flash && ts - flash.at < 1250 ? MATCH_EVENTS[flash.kind] || '' : '';
+    const clock = practice ? '' : pos(match.minute) + '′';
     const rating = Number(match.rating || 6).toFixed(1);
-    const scores = (match.homeScore || 0) + ' : ' + (match.awayScore || 0);
-    const token = [status, title, hint, notice, action, alert, minute, rating, scores, match.attackDir, match.onPitch].join('\0');
+    const score = (match.homeScore || 0) + ':' + (match.awayScore || 0);
+    const hasEvent = Boolean(match.episode?.notice);
+    const stamina = Math.round(match.stamina ?? 100);
+    const episode = match.episode?.notice || '';
+    const token = [status, score, clock, rating, active, match.phase, alert, match.attackDir, currentAction, state.opponent,
+      hasEvent, episode, stamina, practice?.step, practice?.stageComplete, practice?.completed, practice?.feedback].join('\0');
     if (token === previousVisuals) return;
     previousVisuals = token;
     view.dataset.phase = match.phase;
+    view.dataset.practice = String(Boolean(practice));
     setText(ui.status, status);
-    setText(ui.score, scores);
-    setText(ui.clock, minute);
+    setText(ui.score, score);
+    setText(ui.clock, clock);
+    ui.clock.hidden = Boolean(practice);
     setText(ui.rating, rating);
-    setText(ui.ratingLabel, match.onPitch ? 'ОЦЕНКА' : 'В ЗАПАСЕ');
-    setText(ui.direction, active ? (match.attackDir > 0 ? 'Атака вправо →' : '← Атака влево') : '');
-    setText(ui.kicker, active ? 'ИГРОВОЙ ЭПИЗОД' : match.phase === 'fulltime' ? 'ФИНАЛ' : 'СОСТАВ');
-    setText(ui.episode, title);
-    setText(ui.hint, hint);
-    setText(ui.notice, notice);
-    ui.notice.hidden = !notice;
+    setText(ui.direction, match.phase === 'live' ? (match.attackDir > 0 ? 'Атака →' : '← Атака') : '');
+    setText(ui.episode, episode);
+    ui.episode.hidden = !hasEvent || Boolean(practice) || Boolean(alert);
     setText(ui.flash, alert);
     ui.flash.hidden = !alert;
     ui.flash.dataset.kind = flash?.kind || '';
-    activeAction = action;
-    ui.action.disabled = action === 'waiting';
-    setText(ui.action, {
-      report: 'К отчёту →',
-      skip: match.phase === 'halftime' ? 'Второй тайм →' : match.onPitch ? 'Следующий эпизод →' : 'К выходу или финалу →',
-      request: 'Попросить пас',
-      waiting: ownsBall ? 'Свайп для удара или паса' : 'Коснитесь поля',
-    }[action]);
+    ui.stamina.style.width = stamina + '%';
+    ui.stamina.parentElement.dataset.low = String(stamina < 26);
+
+    ui.deck.hidden = !active;
+    updatePassIcon(currentAction);
+    controlButtons.shot.hidden = !state.own;
+    controlButtons.cross.hidden = !state.own;
+    controlButtons.press.hidden = !state.opponent;
+    controlButtons.pass.disabled = !(state.own || state.teammate || state.opponent);
+    ui['intermission'].hidden = Boolean(practice) || match.phase === 'live';
+    if (!ui['intermission'].hidden) {
+      const isFinished = match.phase === 'fulltime';
+      const isHalf = match.phase === 'halftime';
+      setText(ui['intermission-label'], isFinished ? 'ФИНАЛЬНЫЙ СВИСТОК' : isHalf ? 'ПЕРЕРЫВ' : status);
+      setText(ui['intermission-title'], isFinished ? 'Отчёт о матче' : isHalf ? 'Команды меняются сторонами' :
+        match.onPitch ? 'Между эпизодами' : 'Следите за матчем с бровки');
+      setText(ui.action, isFinished ? 'К отчёту →' : isHalf ? 'Второй тайм →' :
+        match.onPitch ? 'Следующий эпизод →' : 'К выходу или финалу →');
+    }
+    ui.drill.hidden = !practice;
+    if (practice) {
+      const stages = practice.total || practice.passed?.length || 8;
+      setText(ui['drill-step'], practice.completed ? 'ТРЕНИРОВКА' : 'УПРАЖНЕНИЕ ' + (practice.step + 1) + ' / ' + stages);
+      setText(ui['drill-title'], practice.completed ? 'Тренировка завершена' : practice.label || 'Управление футболистом');
+      setText(ui['drill-hint'], practice.feedback || practice.instruction || '');
+      ui['drill-next'].hidden = !(practice.stageComplete || practice.completed);
+      setText(ui['drill-next'], practice.completed ? 'Вернуться в карьеру' : 'Дальше →');
+    }
+  }
+
+  function updateDrive() {
+    const active = !paused && !document.hidden && flags(match).active;
+    const dx = Number(keyInputs.has('KeyD') || keyInputs.has('ArrowRight')) - Number(keyInputs.has('KeyA') || keyInputs.has('ArrowLeft'));
+    const dy = Number(keyInputs.has('KeyS') || keyInputs.has('ArrowDown')) - Number(keyInputs.has('KeyW') || keyInputs.has('ArrowUp'));
+    direction = active ? normalized(stickVector[0] + dx, stickVector[1] + dy) : [0, 0];
+    const sprinting = active && holds.has('sprint');
+    drivePlayer(match, direction[0], direction[1], sprinting);
+    controlButtons.sprint.dataset.engaged = String(sprinting);
+  }
+
+  function resetStick() {
+    stickId = null;
+    stickVector = [0, 0];
+    ui.knob.style.transform = 'translate(0px,0px)';
+    ui.stick.dataset.engaged = 'false';
+  }
+
+  function resetInputs() {
+    resetStick();
+    keyInputs.clear();
+    for (const action of holds.keys()) {
+      controlButtons[action].style.removeProperty('--charge');
+      controlButtons[action].dataset.engaged = 'false';
+    }
+    holds.clear();
+    charge = null;
+    queuedKick = null;
+    updateDrive();
+  }
+
+  function startHold(action, identity) {
+    if (paused || !flags(match).active || holds.has(action)) return;
+    const state = flags(match);
+    const kind = action === 'pass' && !state.own ? (state.teammate ? 'request' : state.opponent ? 'tackle' : null) :
+      action === 'shot' && state.opponent ? 'press' : action;
+    if (!kind || ((kind === 'shot' || kind === 'cross') && !state.own) || (kind === 'press' && !state.opponent)) return;
+    const armed = { id: identity, at: now(), kind, armed: state.own && ['shot', 'pass', 'cross'].includes(kind) };
+    holds.set(action, armed);
+    controlButtons[action].dataset.engaged = 'true';
+    if (armed.armed) charge = armed;
+  }
+
+  function finishHold(action, identity, cancelled = false) {
+    const hold = holds.get(action);
+    if (!hold || hold.id !== identity) return;
+    holds.delete(action);
+    controlButtons[action].dataset.engaged = 'false';
+    controlButtons[action].style.removeProperty('--charge');
+    if (charge === hold) charge = null;
+    if (cancelled || paused || !flags(match).active) return;
+    if (hold.kind === 'sprint') {
+      updateDrive();
+      return;
+    }
+    if (hold.kind === 'request') {
+      if (requestPass(match)) checkpoint();
+      return;
+    }
+    if (hold.kind === 'tackle' || hold.kind === 'press') {
+      (hold.kind === 'tackle' ? tacklePlayer : pressPlayer)(match);
+      return;
+    }
+    if (!flags(match).own) return;
+    const power = clamp(.2 + (now() - hold.at) / POWER_TIME * .8, .2, 1);
+    const kind = hold.kind === 'pass' && power >= .70 ? 'through' : hold.kind;
+    const hasAim = direction && Math.hypot(...direction) >= .16;
+    const shot = { kind, power, direction: hasAim ? direction : [undefined, undefined], expires: now() + 225 };
+    if (kickAction(match, shot.kind, ...shot.direction, shot.power)) checkpoint();
+    else queuedKick = shot;
   }
 
   function frame(ts) {
     if (disposed) return;
     const dt = clamp((ts - lastTime) / 1000, 0, .066);
     lastTime = ts;
-    if (!document.hidden && match.phase !== 'fulltime') {
-      const aims = gesture?.canKick && match.ball?.ownerId === ACTIVE_ID;
-      tickMatch(match, dt * (aims ? .27 : 1), hooks);
+    if (!document.hidden && !paused && match.phase !== 'fulltime') {
+      updateDrive();
+      const shot = queuedKick;
+      if (shot) {
+        if (ts > shot.expires || !flags(match).own) queuedKick = null;
+        else if (kickAction(match, shot.kind, ...shot.direction, shot.power)) {
+          checkpoint();
+          queuedKick = null;
+        }
+      }
+      tickMatch(match, dt, hooks);
     }
+    if (charge && !flags(match).own) charge = null;
     const active = activePlayer();
-    approachCamera(camera, match, active, dt, Boolean(gesture));
-    if (target && (ts - target.at > 4000 || match.phase !== 'live' || !active ||
-      Math.hypot(active.x - target.x, active.y - target.y) < 1.15)) target = null;
-    if (ctx) paint(ctx, texture, camera, match, teams, player, gesture, target, ts, flash);
+    approachCamera(camera, match, active, dt, paused);
+    let aim = null;
+    if (charge) {
+      const elapsed = now() - charge.at;
+      const power = clamp(.2 + elapsed / POWER_TIME * .8, .2, 1);
+      const key = charge.kind;
+      controlButtons[key].style.setProperty('--charge', Math.round(power * 100) + '%');
+      aim = { kind: key, power, direction: direction && Math.hypot(...direction) >= .16 ? direction : null };
+    }
+    if (ctx) paint(ctx, texture, camera, match, teams, player || match.player, aim, ts, flash);
     updateUi(ts);
     raf = requestAnimationFrame(frame);
   }
 
-  function pointerPosition(event) {
-    const bounds = canvas.getBoundingClientRect();
-    const x = event.clientX - bounds.left;
-    const y = event.clientY - bounds.top;
-    return { x, y, field: screenToField(camera, x, y) };
-  }
-
-  function beginPointer(event) {
-    if (match.phase !== 'live' || event.button > 0 || gesture) return;
-    const active = activePlayer();
-    if (!active) return;
-    const start = pointerPosition(event);
-    const [px, py] = fieldToScreen(camera, active.x, active.y);
-    const canKick = match.ball?.ownerId === ACTIVE_ID &&
-      Math.hypot(start.x - px, start.y - py) <= (event.pointerType === 'touch' ? 45 : 30);
-    gesture = { id: event.pointerId, start, distance: 0, dx: 0, dy: 0, power: 0, canKick };
-    try { canvas.setPointerCapture(event.pointerId); } catch { /* Safari may have released a canceled touch. */ }
+  function capture(node, event) {
+    try { node.setPointerCapture(event.pointerId); } catch { /* The system may have canceled this touch. */ }
     event.preventDefault();
   }
 
-  function trackPointer(event) {
-    if (gesture?.id !== event.pointerId) return;
-    const end = pointerPosition(event);
-    const dx = end.field[0] - gesture.start.field[0];
-    const dy = end.field[1] - gesture.start.field[1];
-    const distance = Math.hypot(end.x - gesture.start.x, end.y - gesture.start.y);
-    Object.assign(gesture, { dx, dy, distance, power: clamp(Math.hypot(dx, dy) / 24, .12, 1) });
+  function moveStick(event) {
+    if (stickId !== event.pointerId) return;
+    const { left, top, width, height } = ui.stick.getBoundingClientRect();
+    const radius = width * .39;
+    const rawX = (event.clientX - left - width / 2) / radius;
+    const rawY = (event.clientY - top - height / 2) / radius;
+    const [x, y] = normalized(rawX, rawY);
+    const capped = Math.min(Math.hypot(x, y), 1);
+    const throttle = capped < .13 ? 0 : (capped - .13) / .87;
+    const factor = capped ? throttle / capped : 0;
+    stickVector = [x * factor, y * factor];
+    ui.knob.style.transform = 'translate(' + (x * radius * .85) + 'px,' + (y * radius * .85) + 'px)';
     event.preventDefault();
   }
 
-  function endPointer(event) {
-    if (gesture?.id !== event.pointerId) return;
-    trackPointer(event);
-    const shot = gesture;
-    gesture = null;
-    if (match.phase !== 'live') return;
-    if (shot.canKick && shot.distance >= 10 && match.ball?.ownerId === ACTIVE_ID) {
-      if (kickBall(match, shot.dx, shot.dy, shot.power)) {
-        target = null;
-        checkpoint();
+  listen(ui.stick, 'pointerdown', (event) => {
+    if (stickId !== null || event.button > 0 || paused || !flags(match).active) return;
+    stickId = event.pointerId;
+    ui.stick.dataset.engaged = 'true';
+    capture(ui.stick, event);
+    moveStick(event);
+  }, { passive: false });
+  listen(ui.stick, 'pointermove', moveStick, { passive: false });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    listen(ui.stick, name, (event) => {
+      if (stickId === event.pointerId) resetStick();
+    });
+  }
+
+  for (const [action, button] of Object.entries(controlButtons)) {
+    listen(button, 'pointerdown', (event) => {
+      if (event.button > 0 || button.disabled) return;
+      startHold(action, event.pointerId);
+      capture(button, event);
+    }, { passive: false });
+    listen(button, 'pointerup', (event) => finishHold(action, event.pointerId));
+    for (const name of ['pointercancel', 'lostpointercapture']) {
+      listen(button, name, (event) => finishHold(action, event.pointerId, true));
+    }
+    // A keyboard-activated native button does not produce pointer events.
+    listen(button, 'click', (event) => {
+      if (event.detail !== 0 || action === 'sprint') return;
+      startHold(action, 'button-key');
+      finishHold(action, 'button-key');
+    });
+  }
+
+  function refreshSettings() {
+    for (const [name, title, enabled] of [
+      ['audio', 'Звук', prefs.audio], ['assistance', 'Помощь при прицеливании', prefs.assistance],
+      ['vibration', 'Вибрация', prefs.vibration],
+    ]) {
+      setText(ui[name], title + ' · ' + (enabled ? 'вкл.' : 'выкл.'));
+      ui[name].setAttribute('aria-pressed', String(enabled));
+    }
+    ui.vibration.hidden = typeof navigator.vibrate !== 'function';
+    ui.fullscreen.hidden = !(view.requestFullscreen || view.webkitRequestFullscreen);
+    setText(ui.fullscreen, fullScreenElement() ? 'Выйти из полного экрана' : 'На весь экран');
+    match.aimAssist = prefs.assistance;
+  }
+
+  function closePanel() {
+    ui.panel.hidden = true;
+    ui.events.setAttribute('aria-expanded', 'false');
+  }
+
+  function setPause(value) {
+    paused = value;
+    if (value) {
+      resetInputs();
+      checkpoint();
+      closePanel();
+      if (!ui.modal.open) {
+        if (typeof ui.modal.showModal === 'function') ui.modal.showModal();
+        else ui.modal.setAttribute('open', '');
       }
-      return;
+    } else if (ui.modal.open) {
+      if (typeof ui.modal.close === 'function') ui.modal.close();
+      else ui.modal.removeAttribute('open');
     }
-    if (shot.distance >= 14) return;
-    const [x, y] = pointerPosition(event).field;
-    const active = activePlayer();
-    if (!active) return;
-    if (movePlayer(match, x, y)) {
-      target = { x: clamp(x, 1, W - 1), y: clamp(y, 1, H - 1), at: now() };
-    }
-  }
-
-  function cancelPointer(event) {
-    if (gesture?.id === event.pointerId) gesture = null;
-  }
-
-  function handleAction() {
-    if (activeAction === 'report') onFinish?.(match);
-    if (activeAction === 'skip') {
-      skipMatchInterval(match, hooks);
-      if (match.phase === 'live') flash = null;
-    }
-    if (activeAction === 'request' && requestPass(match)) checkpoint();
-    updateUi(now());
-  }
-
-  function handleExit() {
-    checkpoint();
-    onExit?.();
-  }
-
-  function onVisibility() {
-    if (document.hidden) checkpoint();
     lastTime = now();
   }
 
-  const audioButton = lookup('audio');
-  const exitButton = lookup('exit');
-  function handleAudio() {
-    const enabled = audio.toggle();
-    audioButton.setAttribute('aria-pressed', String(enabled));
-    setText(audioButton, enabled ? 'Звук вкл.' : 'Звук выкл.');
+  function actionFromKey(event) {
+    const action = CONTROL_KEYS[event.code];
+    return action === 'shot' && flags(match).opponent ? 'press' : action;
   }
 
-  canvas.addEventListener('pointerdown', beginPointer, { passive: false });
-  canvas.addEventListener('pointermove', trackPointer, { passive: false });
-  canvas.addEventListener('pointerup', endPointer, { passive: false });
-  canvas.addEventListener('pointercancel', cancelPointer);
-  canvas.addEventListener('lostpointercapture', cancelPointer);
-  ui.action.addEventListener('click', handleAction);
-  exitButton.addEventListener('click', handleExit);
-  audioButton.addEventListener('click', handleAudio);
-  document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('pagehide', checkpoint);
+  listen(document, 'keydown', (event) => {
+    if (['Escape', 'KeyP'].includes(event.code)) {
+      if (event.repeat) return;
+      event.preventDefault();
+      setPause(!paused);
+      return;
+    }
+    if (paused || !flags(match).active || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (MOVE_KEYS[event.code]) {
+      event.preventDefault();
+      keyInputs.add(event.code);
+      return;
+    }
+    const action = actionFromKey(event);
+    if (!action) return;
+    event.preventDefault();
+    if (!event.repeat) startHold(action, event.code);
+  });
+  listen(document, 'keyup', (event) => {
+    if (MOVE_KEYS[event.code]) {
+      keyInputs.delete(event.code);
+      return;
+    }
+    const action = [...holds.keys()].find((key) => holds.get(key)?.id === event.code);
+    if (action) finishHold(action, event.code);
+  });
+  listen(window, 'blur', resetInputs);
+  listen(document, 'visibilitychange', () => {
+    if (document.hidden) {
+      resetInputs();
+      checkpoint();
+    }
+    lastTime = now();
+  });
+  listen(window, 'pagehide', checkpoint);
 
+  listen(lookup('pause'), 'click', () => setPause(true));
+  listen(lookup('resume'), 'click', () => setPause(false));
+  listen(ui.modal, 'cancel', (event) => { event.preventDefault(); setPause(false); });
+  listen(lookup('exit'), 'click', () => {
+    checkpoint();
+    onExit?.();
+  });
+  listen(ui.events, 'click', () => {
+    if (!ui.panel.hidden) { closePanel(); return; }
+    ui.panel.hidden = false;
+    ui.events.setAttribute('aria-expanded', 'true');
+    updateUi(now());
+  });
+  listen(lookup('close-events'), 'click', closePanel);
+  listen(ui.action, 'click', () => {
+    if (match.phase === 'fulltime') onFinish?.(match);
+    else skipMatchInterval(match, hooks);
+    updateUi(now());
+  });
+  listen(ui.retry, 'click', () => { resetInputs(); resetPracticeStep(match); });
+  listen(ui['drill-next'], 'click', () => {
+    resetInputs();
+    if (match.practice.completed) onFinish?.(match);
+    else choosePracticeStep(match, match.practice.step + 1);
+  });
+
+  listen(ui.audio, 'click', () => {
+    prefs.audio = audio.toggle();
+    persistPreferences(prefs);
+    refreshSettings();
+  });
+  for (const name of ['assistance', 'vibration']) {
+    listen(ui[name], 'click', () => {
+      prefs[name] = !prefs[name];
+      persistPreferences(prefs);
+      refreshSettings();
+    });
+  }
+  listen(ui.fullscreen, 'click', () => {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    const enter = view.requestFullscreen || view.webkitRequestFullscreen;
+    Promise.resolve(fullScreenElement() ? exit?.call(document) : enter?.call(view)).catch(() => {}).finally(refreshSettings);
+  });
+  for (const name of ['fullscreenchange', 'webkitfullscreenchange']) listen(document, name, refreshSettings);
+
+  if (prefs.audio) {
+    const armAudio = () => {
+      if (prefs.audio && !audio.enabled) audio.toggle();
+    };
+    listen(view, 'pointerdown', armAudio, { once: true });
+    listen(document, 'keydown', armAudio, { once: true });
+  }
+  refreshSettings();
   resize();
   updateUi(now());
   if (match.phase === 'fulltime') checkpoint();
@@ -807,17 +944,12 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     disposed = true;
     cancelAnimationFrame(raf);
     resizeObserver?.disconnect();
-    canvas.removeEventListener('pointerdown', beginPointer);
-    canvas.removeEventListener('pointermove', trackPointer);
-    canvas.removeEventListener('pointerup', endPointer);
-    canvas.removeEventListener('pointercancel', cancelPointer);
-    canvas.removeEventListener('lostpointercapture', cancelPointer);
-    ui.action.removeEventListener('click', handleAction);
-    exitButton.removeEventListener('click', handleExit);
-    audioButton.removeEventListener('click', handleAudio);
-    window.removeEventListener('resize', resize);
-    document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('pagehide', checkpoint);
+    resetInputs();
+    cleanup.forEach(remove => remove());
     audio.dispose();
+    if (fullScreenElement() === view) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      Promise.resolve(exit?.call(document)).catch(() => {});
+    }
   };
 }
