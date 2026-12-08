@@ -1,6 +1,11 @@
 const DARK = '#112725';
 const SOCK = '#e4f0e2';
 const PI = Math.PI;
+const BOOTS = {
+  white: { upper: '#f9fff6', detail: '#9eb6b0', sole: '#142522' },
+  lime: { upper: '#caff31', detail: '#f3ffa2', sole: '#213b20' },
+  red: { upper: '#ff5e52', detail: '#ffc0aa', sole: '#fff3d4' },
+};
 const kitPalettes = new Map();
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
@@ -70,9 +75,10 @@ function stanceFor(speed, elapsed, number, sprinting, pose, poseTime, poseDurati
 
 export function drawPlayerSprite(ctx, {
   x, y, r, heading = 0, speed = 0, elapsed = 0, number = 0, kit, paleKit, skin = '#be8c67',
-  goalkeeper = false, sprinting = false, pose = null, poseTime, poseDuration,
+  goalkeeper = false, sprinting = false, pose = null, poseTime, poseDuration, bootStyle,
 }) {
   const palette = kitPalette(kit, paleKit);
+  const boots = Object.hasOwn(BOOTS, bootStyle) ? BOOTS[bootStyle] : null;
   const { stride, leftFoot, rightFoot, reach, armLift, dive, torso, bob } = stanceFor(speed, elapsed, number, sprinting, pose, poseTime, poseDuration);
   const upright = heading + PI / 2;
   const foot = (side, extended) => {
@@ -85,8 +91,13 @@ export function drawPlayerSprite(ctx, {
     strokes(ctx, DARK, .36, leg);
     strokes(ctx, palette.shorts, .27, leg.slice(0, 4));
     strokes(ctx, SOCK, .205, [kneeX, kneeY, bootX, bootY - .05]);
-    strokes(ctx, '#142522', .25, [bootX + side * .09, bootY + .045, bootX - side * .024, bootY - .15]);
-    strokes(ctx, palette.seamLight, .058, [bootX, bootY - .04, bootX - side * .035, bootY - .135]);
+    const boot = [bootX + side * .09, bootY + .045, bootX - side * .024, bootY - .15];
+    if (boots) {
+      strokes(ctx, DARK, .4, boot);
+      strokes(ctx, boots.sole, .32, boot);
+      strokes(ctx, boots.upper, .23, [bootX + side * .074, bootY + .018, bootX - side * .024, bootY - .15]);
+    } else strokes(ctx, '#142522', .25, boot);
+    strokes(ctx, boots?.detail ?? palette.seamLight, .058, [bootX, bootY - .04, bootX - side * .035, bootY - .135]);
   };
   const arm = (side) => {
     const swing = stride * side;

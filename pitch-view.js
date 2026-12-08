@@ -164,7 +164,7 @@ function drawAthlete(ctx, camera, p, user, elapsed, shirt, controlled) {
   drawPlayerSprite(ctx, {
     x, y, r, heading, speed: Math.hypot(p.vx || 0, p.vy || 0), elapsed, number: p.number,
     kit: shirt, skin, goalkeeper: p.role === 'gk', side: p.side, paleKit: p.side === 'away' && p.role !== 'gk',
-    pose: p.pose, sprinting: p.sprinting,
+    pose: p.pose, sprinting: p.sprinting, bootStyle: controlled ? user?.bootStyle : null,
   });
   if (controlled) {
     const markerY = y - r - 9;
@@ -477,7 +477,7 @@ function updateStats(stats, match) {
   }));
 }
 
-export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFinish, onExit, onComplete }) {
+export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFinish, onExit, onComplete, onPracticeStep }) {
   root.innerHTML = MARKUP;
   const ownIsHome = match.clubId === (match.home?.id ?? match.home);
   const homeClub = (ownIsHome ? clubs?.own : clubs?.opp) || match.home;
@@ -519,6 +519,8 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   let previousPassMode = '';
   let completed = false;
   let disposed = false;
+  let practiceAttempts = 1;
+  let drillReported = false;
 
   function listen(node, type, handler, options) {
     node.addEventListener(type, handler, options);
@@ -641,11 +643,11 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     ui.drill.hidden = !practice;
     if (practice) {
       const stages = practice.total || practice.passed?.length || 8;
-      setText(ui['drill-step'], practice.completed ? 'ТРЕНИРОВКА' : 'УПРАЖНЕНИЕ ' + (practice.step + 1) + ' / ' + stages);
+      setText(ui['drill-step'], onPracticeStep ? 'ПЕРСОНАЛЬНАЯ ТРЕНИРОВКА' : practice.completed ? 'ТРЕНИРОВКА' : 'УПРАЖНЕНИЕ ' + (practice.step + 1) + ' / ' + stages);
       setText(ui['drill-title'], practice.completed ? 'Тренировка завершена' : practice.label || 'Управление футболистом');
       setText(ui['drill-hint'], practice.feedback || practice.instruction || '');
       ui['drill-next'].hidden = !(practice.stageComplete || practice.completed);
-      setText(ui['drill-next'], practice.completed ? 'Вернуться в карьеру' : 'Дальше →');
+      setText(ui['drill-next'], onPracticeStep ? 'Завершить занятие' : practice.completed ? 'Вернуться в карьеру' : 'Дальше →');
     }
   }
 
@@ -886,7 +888,8 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   listen(ui.modal, 'cancel', (event) => { event.preventDefault(); setPause(false); });
   listen(lookup('exit'), 'click', () => {
     checkpoint();
-    onExit?.();
+    if (onPracticeStep) onExit?.(match, { passed: Boolean(match.practice?.stageComplete), attempts: practiceAttempts });
+    else onExit?.();
   });
   listen(ui.events, 'click', () => {
     if (!ui.panel.hidden) { closePanel(); return; }
@@ -900,9 +903,19 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     else skipMatchInterval(match, hooks);
     updateUi(now());
   });
-  listen(ui.retry, 'click', () => { resetInputs(); resetPracticeStep(match); });
+  listen(ui.retry, 'click', () => {
+    resetInputs();
+    if (resetPracticeStep(match) && onPracticeStep) practiceAttempts += 1;
+  });
   listen(ui['drill-next'], 'click', () => {
     resetInputs();
+    if (onPracticeStep) {
+      if (match.practice.stageComplete && !drillReported) {
+        drillReported = true;
+        onPracticeStep(match, { passed: true, attempts: practiceAttempts });
+      }
+      return;
+    }
     if (match.practice.completed) onFinish?.(match);
     else choosePracticeStep(match, match.practice.step + 1);
   });

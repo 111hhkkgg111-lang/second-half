@@ -5,6 +5,7 @@ const dist = new URL('dist/', root);
 const modules = [
   'index.html', 'styles.css', 'match.css', 'app.js', 'career.js',
   'match.js', 'pitch-view.js', 'match-art.js', 'match-audio.js', 'world.js',
+  'competitions.js', 'economy.js', 'social.js',
 ];
 const assetFiles = [
   'mark.svg', 'career-hero.webp', 'player-portrait.webp',

@@ -1,10 +1,19 @@
 import { createMatch } from './match.js';
 import { COUNTRIES, LEAGUES, WORLD_CLUBS } from './world.js';
+import {
+  advanceCompetitions, continentalQualifiers, getCompetitionFixtures, getCompetitionTeam, getNationalSelection,
+  getNextCompetitionFixture, initCompetitions, registerCompetitionFixtures, settleCompetitionFixture,
+} from './competitions.js';
+import {
+  buildContractTerms, closeNegotiation, ensureEconomy, financeWeek, hasActiveAgent, hydrateEconomy, negotiatedOffer,
+  recoveryBonus, settleFinance, settleFinanceTo,
+} from './economy.js';
+import { initSocial, recordSocialEvent, recordSocialMatch } from './social.js';
 
 const STORAGE_KEY = 'extra-time-career-v1';
 const PLAYER_ID = 'career-player';
 const LEGACY_LEAGUE_ID = 'northern';
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3;
 const FIRST_SEASON = 2026;
 const ROUND_DAYS = [0, 7, 14, 18, 24, 31, 38, 42, 49, 56];
 const LEGACY_ROTATION = ['mayak', 'temp', 'iskra', 'bastion', 'rubezh', 'sever'];
@@ -53,6 +62,8 @@ export const TRAININGS = [
   { id: 'tech', name: 'Приём и передача', description: 'Приём +0,9 и пас +0,7. Усталость +9.', fatigue: 9, skills: { control: 0.9, passing: 0.7 } },
   { id: 'weakFoot', name: 'Слабая нога', description: 'Слабая нога +1,5. Усталость +10.', fatigue: 10, skills: { weakFoot: 1.5 } },
   { id: 'fitness', name: 'Повторные рывки', description: 'Выносливость +1,1 и скорость +0,5. Усталость +14.', fatigue: 14, skills: { stamina: 1.1, pace: 0.5 } },
+  { id: 'crosses', name: 'Подачи с фланга', description: 'Пас +1,0 и слабая нога +0,3. Усталость +8. Занимает подготовку к матчу.', fatigue: 8, skills: { passing: 1, weakFoot: 0.3 } },
+  { id: 'coach-talk', name: 'Обсудить роль', description: 'Узнай, чего ждёт тренер. Без физической нагрузки, но вместо тренировки или восстановления.', fatigue: 0, skills: {} },
 ];
 
 const ROSTER_POSITIONS = ['rw', 'st', 'cm', 'cb', 'rw', 'st', 'cm', 'cb', 'gk'];
@@ -109,6 +120,10 @@ export const CLUBS = [...legacyClubs, ...WORLD_CLUBS.map((club) => ({
   roster: (club.roster || []).slice().sort((a, b) => b.level - a.level),
 }))];
 export const CLUBS_BY_ID = Object.fromEntries(CLUBS.map((club) => [club.id, club]));
+
+export function getCareerClub(id) {
+  return CLUBS_BY_ID[id] ?? getCompetitionTeam(id);
+}
 
 export function getCountry(countryId) {
   return COUNTRIES.find(({ id }) => id === countryId) || null;
@@ -205,6 +220,9 @@ function makeSchedule(season, leagueId) {
     date: scheduledDate(season, league, round, rounds.length),
     homeId,
     awayId,
+    kind: 'league',
+    competitionId: league.id,
+    competitionName: league.name,
     result: null,
   })));
 }
@@ -227,14 +245,13 @@ function scheduledDate(season, league, round, rounds) {
   return new Date(start + day * 86400000).toISOString().slice(0, 10);
 }
 
-function contractFor(clubId, season, seasons, role) {
-  return {
-    clubId,
-    signedSeason: season,
-    endSeason: season + seasons - 1,
-    wage: (CLUBS_BY_ID[clubId].strength - 50) * 55,
-    role,
-  };
+function contractFor(clubId, season, seasons, role, age = 18, status = 'new') {
+  return buildContractTerms({ clubId, strength: CLUBS_BY_ID[clubId].strength, season, seasons, role, age, status });
+}
+
+export function getInitialContract(clubId, position = 'rw') {
+  const season = getLeague(CLUBS_BY_ID[clubId].leagueId).firstSeason ?? FIRST_SEASON;
+  return contractFor(clubId, season, 2, getStartingRole(clubId, position));
 }
 
 export function createCareer({ name, country, countryId, leagueId, position, foot, appearance, profile, clubId }) {
@@ -270,7 +287,7 @@ export function createCareer({ name, country, countryId, leagueId, position, foo
     round: 0,
     clubId: selectedClub.id,
     schedule: makeSchedule(season, league.id),
-    contract: contractFor(selectedClub.id, season, 2, getStartingRole(selectedClub.id, validPosition)),
+    contract: getInitialContract(selectedClub.id, validPosition),
     loan: null,
     loanRequestedRound: null,
     lastMove: null,
@@ -288,6 +305,13 @@ export function createCareer({ name, country, countryId, leagueId, position, foo
     milestones: [],
     clubHistory: [{ clubId: selectedClub.id, season, round: 0, type: 'debut' }],
   };
+  career.currentDate = career.schedule[0][0].date;
+  career.contract.signedDate = career.currentDate;
+  ensureEconomy(career);
+  initSocial(career);
+  recordSocialEvent(career, { id: 'welcome', type: 'signing', date: career.currentDate, club: selectedClub });
+  initCompetitions(career, getClubs(career.leagueId));
+  prepareUpcomingCompetition(career);
   saveCareer(career);
   return career;
 }
@@ -356,6 +380,7 @@ function validateReport(report, fixture) {
     && report.assists === fixture.result.goals.filter((goal) => goal.assistId === PLAYER_ID).length
     && isInteger(report.minutes, 0, 90) && isNumber(report.rating, 0, 10) && typeof report.started === 'boolean'
     && Array.isArray(report.events) && Array.isArray(report.actions) && isRecord(report.stats));
+  if (report.kind != null) requireSave(report.kind === (fixture.kind || 'league') && report.date === fixture.date);
   for (const event of [...report.events, ...report.actions]) {
     requireSave(isRecord(event) && isInteger(event.minute, 0, 90) && isText(event.text, 500));
   }
@@ -373,7 +398,8 @@ function validateReport(report, fixture) {
 }
 
 function validateActiveMatch(match, fixture, career) {
-  requireSave(isRecord(match) && fixture && match.fixtureId === fixture.id && match.clubId === career.clubId
+  const sideId = fixture?.controlledId || career.clubId;
+  requireSave(isRecord(match) && fixture && match.fixtureId === fixture.id && match.clubId === sideId
     && match.home?.id === fixture.homeId && match.away?.id === fixture.awayId && match.player?.id === PLAYER_ID
     && ['sim', 'live', 'halftime', 'fulltime'].includes(match.phase) && ['home', 'away'].includes(match.ownSide)
     && isNumber(match.minute, 0, 90) && isInteger(match.homeScore, 0, 90) && isInteger(match.awayScore, 0, 90)
@@ -383,12 +409,11 @@ function validateActiveMatch(match, fixture, career) {
     && match.players.length > 0 && match.players.length <= 30
     && match.players.every((player) => isRecord(player) && isText(player.id) && isNumber(player.x, -6, 112) && isNumber(player.y, -6, 76))
     && (match.phase !== 'live' || isRecord(match.episode)));
-  match.home = { ...CLUBS_BY_ID[fixture.homeId], strength: match.home.strength };
-  match.away = { ...CLUBS_BY_ID[fixture.awayId], strength: match.away.strength };
+  match.home = { ...getCareerClub(fixture.homeId), strength: match.home.strength };
+  match.away = { ...getCareerClub(fixture.awayId), strength: match.away.strength };
   match.player = { ...career.player, fatigue: career.fatigue, form: career.form };
   requireSave(isNumber(match.home.strength, 0, 120) && isNumber(match.away.strength, 0, 120));
-  const competition = getLeague(career);
-  match.competition = { id: competition.id, name: competition.name, short: competition.short };
+  match.competition = matchCompetition(career, fixture);
 }
 
 export function decodeCareer(text) {
@@ -398,9 +423,10 @@ export function decodeCareer(text) {
   } catch {
     throw new Error('Не удалось прочитать JSON-файл карьеры.');
   }
-  if (!isRecord(career) || ![1, SAVE_VERSION].includes(career.version)) {
+  if (!isRecord(career) || ![1, 2, SAVE_VERSION].includes(career.version)) {
     throw new Error('Эта версия файла карьеры не поддерживается.');
   }
+  const upgrading = career.version !== SAVE_VERSION;
   if (career.version === 1) migrateLegacy(career);
   const { player } = career;
   const league = getLeague(career);
@@ -445,11 +471,13 @@ export function decodeCareer(text) {
     requireSave(['appearances', 'minutes', 'goals', 'assists'].every((key) => isInteger(season.stats[key], 0, 10000))
       && isNumber(season.stats.rating, 0, 10));
     for (const fixture of season.fixtures) validateFixture(fixture, season.season, season.leagueId, fixtures, true);
+    if (season.competitions) requireSave(season.competitions.season === season.season && registerCompetitionFixtures(season.competitions, fixtures, hasClub));
     for (const row of season.table) {
       requireSave(isRecord(row) && CLUBS_BY_ID[row.clubId]?.leagueId === season.leagueId
         && isInteger(row.played, 0, 80) && isInteger(row.points, 0, 240));
     }
   }
+  if (!upgrading) requireSave(career.competitions?.season === career.season && registerCompetitionFixtures(career.competitions, fixtures, hasClub));
   const reports = new Set();
   for (const report of career.reports) {
     requireSave(isRecord(report) && !reports.has(report.fixtureId));
@@ -464,16 +492,35 @@ export function decodeCareer(text) {
       && isInteger(action.round, 0, 80));
   }
   if (career.preparation) requireSave(TRAININGS.some(({ id }) => id === career.preparation.id));
-  if (career.activeMatch !== null) validateActiveMatch(career.activeMatch, getNextFixture(career), career);
+  if (career.activeMatch !== null) validateActiveMatch(career.activeMatch, fixtures.get(career.activeMatch?.fixtureId), career);
   if (career.futureMove !== null) {
     const move = career.futureMove;
     requireSave(isRecord(move) && hasClub(move.clubId) && CLUBS_BY_ID[move.clubId].leagueId === move.leagueId
-      && move.season === career.season + 1 && isInteger(move.seasons, 1, 3) && isText(move.role));
+      && move.season === career.season + 1 && isInteger(move.seasons, 1, 4) && isText(move.role));
   }
   if (career.loan !== null) {
     requireSave(isRecord(career.loan) && CLUBS_BY_ID[career.loan.originalClubId]?.leagueId === career.leagueId
       && isNumber(career.loan.wage, 0, 10000000));
   }
+  if (upgrading) {
+    career.version = SAVE_VERSION;
+    for (const report of career.reports) {
+      const fixture = fixtures.get(report.fixtureId);
+      report.kind = 'league';
+      report.date = fixture.date;
+      report.competitionName = getLeague(report.leagueId || career.leagueId).name;
+    }
+    career.currentDate = career.activeMatch ? fixtures.get(career.activeMatch.fixtureId).date
+      : career.reports.at(-1)?.date || career.schedule[0][0].date;
+    if (career.currentDate < career.schedule[0][0].date) career.currentDate = career.schedule[0][0].date;
+    const table = career.history.at(-1)?.table;
+    const qualified = table ? continentalQualifiers(table, career.history.at(-1).leagueId, career.seed, career.season - 1) : [];
+    initCompetitions(career, getClubs(career.leagueId), qualified);
+    prepareUpcomingCompetition(career);
+  }
+  requireSave(isText(career.currentDate, 10) && /^\d{4}-\d{2}-\d{2}$/.test(career.currentDate) && Number.isFinite(Date.parse(career.currentDate)));
+  hydrateEconomy(career);
+  initSocial(career);
   return career;
 }
 
@@ -513,32 +560,116 @@ export function completeTutorial(career) {
   return true;
 }
 
-export function getNextFixture(career) {
+function nextLeagueFixture(career) {
   return career.schedule[career.round]?.find(({ homeId, awayId }) => homeId === career.clubId || awayId === career.clubId) || null;
 }
 
-export function getLastFixture(career) {
-  const report = career.reports.at(-1);
-  return career.schedule.flat().find(({ id }) => id === report?.fixtureId)
-    || career.history.at(-1)?.fixtures.find(({ id }) => id === report?.fixtureId) || null;
+function additionalFixtures(career) {
+  return career.competitions ? getCompetitionFixtures(career) : [];
 }
 
-export function getDecision(career) {
-  const club = CLUBS_BY_ID[career.clubId];
+export function getFixture(career, id) {
+  if (!id) return null;
+  const current = career.schedule.flat().find((fixture) => fixture.id === id)
+    || additionalFixtures(career).find((fixture) => fixture.id === id);
+  if (current) return current;
+  for (const year of career.history) {
+    const fixture = year.fixtures.find((fixture) => fixture.id === id)
+      || additionalFixtures(year).find((fixture) => fixture.id === id);
+    if (fixture) return fixture;
+  }
+  return null;
+}
+
+function prepareUpcomingCompetition(career) {
+  if (career.activeMatch) return;
+  advanceCompetitions(career, nextLeagueFixture(career)?.date ?? null,
+    (fixture) => simulateFixture(fixture, career.seed, {}));
+  const upcoming = getNextCompetitionFixture(career, nextLeagueFixture(career)?.date ?? null);
+  if (upcoming?.kind === 'national') {
+    const team = getCareerClub(upcoming.controlledId);
+    const level = upcoming.level === 'u21' ? 'молодёжную' : 'основную';
+    addMilestone(career, `national-${upcoming.level}`, 'Первый вызов в сборную', `Получен первый вызов в ${level} сборную «${career.player.country}».`);
+    recordSocialEvent(career, { id: `callup-${upcoming.id}`, type: 'callup', date: career.currentDate, team, competition: upcoming.competitionName });
+  }
+}
+
+export function getNextFixture(career) {
+  if (career.activeMatch) return getFixture(career, career.activeMatch.fixtureId);
+  const nextLeague = nextLeagueFixture(career);
+  return (career.competitions && getNextCompetitionFixture(career, nextLeague?.date ?? null)) || nextLeague;
+}
+
+export function getLastFixture(career) {
+  return getFixture(career, career.reports.at(-1)?.fixtureId);
+}
+
+export function getCareerCalendar(career) {
+  const current = (fixture) => [fixture.homeId, fixture.awayId].includes(career.clubId);
+  const reportIds = new Set(career.reports.filter(({ season }) => season === career.season).map(({ fixtureId }) => fixtureId));
+  return [...career.schedule.flat(), ...additionalFixtures(career)].filter((fixture) =>
+    current(fixture) || reportIds.has(fixture.id) || fixture.controlledId
+  ).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+}
+
+function fixtureKind(fixture) {
+  return fixture?.kind || 'league';
+}
+
+function matchCompetition(career, fixture) {
+  const league = getLeague(career);
+  return {
+    id: fixture.competitionId || league.id,
+    name: fixture.competitionName || league.name,
+    short: fixture.kind === 'league' || !fixture.kind ? league.short : fixture.competitionName,
+    kind: fixtureKind(fixture),
+    stage: fixture.stage || null,
+    level: fixture.level || null,
+  };
+}
+
+function daysBetween(first, second) {
+  return first && second ? Math.max(0, Math.round((Date.parse(second) - Date.parse(first)) / 86400000)) : 7;
+}
+
+export function getNextWeek(career) {
+  const fixture = getNextFixture(career);
+  const end = fixture ? new Date(Date.parse(fixture.date) + 7 * 86400000).toISOString().slice(0, 10) : null;
+  const fixtures = fixture ? getCareerCalendar(career).filter((game) => !game.result && game.date >= fixture.date && game.date <= end) : [];
+  const decision = fixture ? getDecision(career, fixture) : null;
+  return {
+    fixture, fixtures, decision, objective: getTacticalObjective(career, fixture),
+    days: fixture ? daysBetween(career.currentDate, fixture.date) : 0,
+    coachMessage: career.preparation?.coachMessage || career.reports.at(-1)?.coachMessage || decision?.reason || '',
+  };
+}
+
+export function getDecision(career, fixture = getNextFixture(career)) {
+  const kind = fixtureKind(fixture);
+  if (kind === 'national') return getNationalSelection(career, fixture);
+  const club = getCareerClub(fixture?.controlledId || career.clubId);
   const competitor = getCompetitor(club.id, career.player.position);
   const recent = career.reports.filter((report) => report.clubId === club.id && report.minutes > 0).slice(-3);
   const average = recent.length ? recent.reduce((sum, report) => sum + report.rating, 0) / recent.length : 6;
+  const objectives = recent.filter((report) => report.objective?.completed).length;
   const { position, skills } = career.player;
   const skillPairs = { rw: ['pace', 'control'], st: ['shooting', 'control'], cm: ['passing', 'control'], cb: ['defense', 'passing'] };
   const [first, second] = skillPairs[position];
   const roleScore = skills[first] * 0.55 + skills[second] * 0.45
     + (career.form - 62) * 0.32 + (average - 6) * 3.2
-    + (career.coachTrust - 50) * 0.2 - Math.max(0, career.fatigue - 20) * 0.25;
+    + (career.coachTrust - 50) * 0.2 + objectives * 1.4 - Math.max(0, career.fatigue - 20) * 0.25;
   const fit = position === 'st' && club.formation === '4–4–2' ? 3 : 0;
-  const guaranteedDebutSub = recent.length === 0 && club.id === 'mayak';
+  const guaranteedDebutSub = recent.length === 0 && club.id === 'mayak' && kind === 'league';
+  const prior = career.reports.findLast((report) => report.clubId === club.id);
+  const crowded = prior && daysBetween(prior.date, fixture?.date) < 5;
+  const opponentLoad = crowded ? 90 - prior.minutes : 0;
+  const rotation = kind === 'cup' ? 4 + opponentLoad * 0.065 : opponentLoad * 0.04;
+  const priorAssist = recent.at(-1)?.assists > 0 || recent.at(-1)?.goals > 0;
+  const agreedRole = career.preparation?.id === 'coach-talk' && career.preparation.fixtureId === fixture?.id;
   const fresh = career.fatigue < 45;
   const unavailable = career.fatigue >= 78;
-  const starter = fresh && !guaranteedDebutSub && (roleScore + fit >= competitorLevel(club.id, position) - 1 || recent.length === 0 && club.id === 'temp');
+  const threshold = (competitor?.level ?? club.strength) - 1;
+  const starter = fresh && !guaranteedDebutSub && (roleScore + fit + rotation + Number(agreedRole) >= threshold || recent.length === 0 && club.id === 'temp');
   let reason;
   if (unavailable) {
     reason = `Накопилась усталость (${Math.round(career.fatigue)}%). Проведёшь матч в запасе, чтобы восстановиться к следующему туру.`;
@@ -546,6 +677,8 @@ export function getDecision(career) {
     reason = `После последних нагрузок усталость достигла ${Math.round(career.fatigue)}%. Начнёшь в запасе, чтобы провести концовку в высоком темпе.`;
   } else if (guaranteedDebutSub) {
     reason = `Со старта играет ${competitor.name}. В дебюте получишь около двадцати минут, когда у соперника появятся свободные зоны.`;
+  } else if (starter && kind === 'cup' && crowded && opponentLoad >= 50) {
+    reason = `${competitor?.name || 'Основной игрок'} набрал много минут в чемпионате. Ты свеж и выйдешь в старте кубкового матча.`;
   } else if (starter && recent.length && average >= 6.5) {
     reason = `В последних матчах за клуб твоя средняя оценка ${average.toFixed(1).replace('.', ',')}. Ты заслужил место в основе.`;
   } else if (starter && fit) {
@@ -554,27 +687,35 @@ export function getDecision(career) {
     reason = `Форма и свежесть дают тебе преимущество в конкуренции с игроком ${competitor.name}. Начинаешь в основе.`;
   } else if (starter) {
     reason = `Текущая форма позволяет выпустить тебя с первых минут в схеме ${club.formation}.`;
+  } else if (kind === 'cup' && crowded && opponentLoad >= 50) {
+    reason = `${competitor?.name || 'Основной игрок'} устал после чемпионата. Начнёт в основе, а тебя планирую выпустить раньше обычного.`;
+  } else if (priorAssist) {
+    reason = 'В прошлом матче ты повлиял на счёт. Пока начнёшь в запасе, но получишь больше времени раньше.';
   } else if (!competitor) {
     reason = `Сегодня начнёшь в запасе. Для места в старте подними форму и заслужи доверие тренера.`;
   } else {
     reason = `В схеме ${club.formation} на твоей позиции начнёт ${competitor.name}. Выход со скамейки даст шанс повлиять на концовку.`;
   }
-  let entryMinute = career.form >= 68 ? 60 : 70;
+  let entryMinute = career.form >= 68 ? 62 : 70;
+  if (priorAssist) entryMinute -= 7;
+  if (kind === 'cup') entryMinute -= crowded ? 8 : 4;
+  if (agreedRole && career.coachTrust >= 45) entryMinute -= 3;
   if (guaranteedDebutSub) entryMinute = 68;
   if (career.fatigue >= 55) entryMinute = 78;
   if (unavailable) entryMinute = 90;
   if (starter) entryMinute = 0;
-  return { role: starter ? 'starter' : 'bench', entryMinute, reason, competitor, formation: club.formation };
+  return { role: starter ? 'starter' : 'bench', entryMinute, reason, competitor, formation: club.formation, competitorMinutes: opponentLoad };
 }
 
 export function getTacticalObjective(career, fixture = getNextFixture(career)) {
   if (!fixture) return null;
-  const opponentId = fixture.homeId === career.clubId ? fixture.awayId : fixture.homeId;
-  const opponent = CLUBS_BY_ID[opponentId];
+  const clubId = fixture.controlledId || career.clubId;
+  const opponentId = fixture.homeId === clubId ? fixture.awayId : fixture.homeId;
+  const opponent = getCareerClub(opponentId);
   const role = career.player.position;
-  const opponentPresses = /прессинг/i.test(opponent.style || '') || opponent.strength - CLUBS_BY_ID[career.clubId].strength > 8;
+  const opponentPresses = /прессинг/i.test(opponent.style || '') || opponent.strength - getCareerClub(clubId).strength > 8;
   if (role === 'rw') {
-    return { id: 'flank', title: 'Дать атаке ширину', description: 'Откройся в свободную зону у линии, пока мяч у партнёра.', metric: 'runs', target: 1 };
+    return { id: 'flank', title: 'Дать атаке ширину', description: 'Откройся у линии и создай момент. Засчитывается голевая передача, созданный шанс или два открывания.', metric: 'flankPlay', target: 2 };
   }
   if (role === 'st') {
     return { id: 'finish', title: 'Завершить атаку', description: 'Найди пространство между защитниками и нанеси удар.', metric: 'shots', target: 1 };
@@ -583,8 +724,8 @@ export function getTacticalObjective(career, fixture = getNextFixture(career)) {
     return { id: 'protect', title: 'Закрыть путь к воротам', description: 'Перехвати передачу или отними мяч у соперника.', metric: 'defensiveActions', target: 1 };
   }
   return { id: 'control', title: 'Продвинуть мяч через центр', description: opponentPresses
-    ? 'Выйди из-под прессинга точной передачей партнёру.'
-    : 'Создай направление атаки точной передачей партнёру.', metric: 'passes', target: 1 };
+    ? 'Выйди из-под прессинга двумя точными передачами или прерви атаку перехватом.'
+    : 'Сделай две точные передачи через центр или перехвати мяч.', metric: 'midfieldPlay', target: 2 };
 }
 
 export function startMatch(career) {
@@ -593,23 +734,22 @@ export function startMatch(career) {
   if (!fixture || fixture.result) return null;
   const table = getTable(career);
   const [home, away] = [fixture.homeId, fixture.awayId].map((clubId) => {
-    const club = CLUBS_BY_ID[clubId];
+    const club = getCareerClub(clubId);
     const row = table.find((entry) => entry.clubId === clubId);
     return { ...club, strength: club.strength + formValue(row) * 0.7 };
   });
   const match = createMatch({
     home,
     away,
-    clubId: career.clubId,
+    clubId: fixture.controlledId || career.clubId,
     player: { ...career.player, fatigue: career.fatigue, form: career.form },
-    selection: getDecision(career),
+    selection: getDecision(career, fixture),
     season: career.season,
-    round: career.round,
+    round: fixture.round,
     seed: stableSeed(`${career.seed}:${fixture.id}`),
     fixtureId: fixture.id,
   });
-  const competition = getLeague(career);
-  match.competition = { id: competition.id, name: competition.name, short: competition.short };
+  match.competition = matchCompetition(career, fixture);
   match.objective = getTacticalObjective(career, fixture);
   career.activeMatch = match;
   saveCareer(career);
@@ -640,13 +780,13 @@ function poisson(mean, random) {
 }
 
 function formValue(row) {
-  return row.form.reduce((sum, form) => sum + (form === 'W' ? 1 : form === 'L' ? -1 : 0), 0);
+  return row?.form?.reduce((sum, form) => sum + (form === 'W' ? 1 : form === 'L' ? -1 : 0), 0) || 0;
 }
 
 function simulateFixture(fixture, seed, standings) {
-  const random = randomFrom(stableSeed(`${seed}:${fixture.id}:league`));
-  const home = CLUBS_BY_ID[fixture.homeId];
-  const away = CLUBS_BY_ID[fixture.awayId];
+  const random = randomFrom(stableSeed(`${seed}:${fixture.id}:${fixtureKind(fixture)}`));
+  const home = getCareerClub(fixture.homeId);
+  const away = getCareerClub(fixture.awayId);
   const gap = (home.strength - away.strength) / 18 + (formValue(standings[home.id]) - formValue(standings[away.id])) * 0.045;
   const homeScore = poisson(clamp(1.43 + gap, 0.28, 3.3), random);
   const awayScore = poisson(clamp(1.17 - gap, 0.25, 3.15), random);
@@ -663,7 +803,7 @@ function goalsForMatch(fixture, match, homeScore, awayScore, seed) {
   const goals = [];
   const random = randomFrom(seed);
   for (const [clubId, score] of [[fixture.homeId, homeScore], [fixture.awayId, awayScore]]) {
-    const club = CLUBS_BY_ID[clubId];
+    const club = getCareerClub(clubId);
     const valid = (match.goals || []).filter((goal) => goal.clubId === clubId).slice(0, score);
     goals.push(...valid.map((goal) => ({ ...goal })));
     for (let index = valid.length; index < score; index += 1) {
@@ -688,8 +828,23 @@ function growSkills(career, growth) {
 function objectiveOutcome(objective, stats) {
   if (!objective) return null;
   const progress = objective.metric === 'defensiveActions' ? (stats.tackles || 0) + (stats.interceptions || 0)
+    : objective.metric === 'flankPlay' ? (stats.runs || 0) + 2 * ((stats.chances || 0) + (stats.assists || 0))
+    : objective.metric === 'midfieldPlay' ? (stats.passes || 0) + 2 * (stats.interceptions || 0)
     : stats[objective.metric] || 0;
   return { ...objective, progress, completed: progress >= objective.target };
+}
+
+function coachFeedback(report, goals, discussed) {
+  const staff = report.kind === 'national' ? 'Штаб сборной' : 'Тренер';
+  const decisivePass = goals.find(({ assistId }) => assistId === PLAYER_ID);
+  const ownGoal = goals.find(({ scorerId }) => scorerId === PLAYER_ID);
+  if (decisivePass) return `${staff}: «На ${decisivePass.minute}-й минуте твоя передача стала голевой. ${decisivePass.scorerName} завершил атаку. Такой эпизод я учту при выборе состава».`;
+  if (ownGoal) return `${staff}: «Ты забил на ${ownGoal.minute}-й минуте. Продолжай делать то, что помогло найти момент».`;
+  if (!report.minutes) return `${staff}: «В этот раз ты не вышел. На решение повлияли состав и готовность к матчу».`;
+  if (report.stats.interceptions || report.stats.tackles) return `${staff}: «Ты сорвал атаки соперника. ${report.stats.interceptions || 0} перехватов, ${report.stats.tackles || 0} отборов. Такая работа нужна команде».`;
+  if (report.objective?.completed) return `${staff}: «План выполнен. ${discussed ? 'Помнишь наш разговор перед игрой? Такой подход помогает закрепиться в составе' : 'Повтори эту работу в следующих матчах'}».`;
+  if (report.stats.losses) return `${staff}: «После твоих потерь нам пришлось возвращаться в оборону. Посмотри, кто страхует передачу до следующего касания».`;
+  return `${staff}: «Сегодня не получилось выполнить задачу. На следующей подготовке разберём, где можно было открыться раньше».`;
 }
 
 export function finishMatch(career, match = career.activeMatch) {
@@ -703,23 +858,40 @@ export function finishMatch(career, match = career.activeMatch) {
   const awayScore = match.awayScore;
   const goals = goalsForMatch(fixture, match, homeScore, awayScore, career.seed);
   const before = { form: career.form, fatigue: career.fatigue, coachTrust: career.coachTrust };
-  const previousTable = Object.fromEntries(getTable(career).map((row) => [row.clubId, row]));
-  fixture.result = { homeScore, awayScore, goals };
-  for (const other of career.schedule[career.round]) {
-    if (other !== fixture) other.result = simulateFixture(other, career.seed, previousTable);
+  const kind = fixtureKind(fixture);
+  const club = getCareerClub(match.clubId);
+  const firstAppearance = !career.reports.some((report) => report.minutes > 0 && report.clubId === club.id);
+  const result = { homeScore, awayScore, goals };
+  if (kind === 'league') {
+    const previousTable = Object.fromEntries(getTable(career).map((row) => [row.clubId, row]));
+    fixture.result = result;
+    for (const other of career.schedule[career.round]) {
+      if (other !== fixture) other.result = simulateFixture(other, career.seed, previousTable);
+    }
+  } else {
+    settleCompetitionFixture(career, fixture, result);
   }
 
   const minutes = Math.round(clamp(match.minutesPlayed || 0, 0, 90));
   const report = {
     fixtureId: fixture.id,
-    clubId: career.clubId,
+    clubId: club.id,
     leagueId: career.leagueId,
     season: career.season,
-    round: career.round,
+    round: fixture.round,
     homeId: fixture.homeId,
     awayId: fixture.awayId,
     homeScore,
     awayScore,
+    kind,
+    date: fixture.date,
+    competitionId: fixture.competitionId || career.leagueId,
+    competitionName: fixture.competitionName || getLeague(career).name,
+    stage: fixture.stage || null,
+    level: fixture.level || null,
+    scope: kind === 'national' ? 'national' : 'club',
+    shootout: fixture.result.shootout || null,
+    winnerId: fixture.result.winnerId || null,
     minutes,
     rating: minutes ? Math.round(clamp(match.rating || 6.0, 1, 10) * 10) / 10 : 0,
     goals: goals.filter(({ scorerId }) => scorerId === PLAYER_ID).length,
@@ -733,60 +905,79 @@ export function finishMatch(career, match = career.activeMatch) {
   const previousBest = getCareerStats(career).bestRating;
   career.reports.push(report);
 
+  const additionalMinutes = Math.round(minutes * (0.25 - career.player.skills.stamina / 1000));
+  const recovery = Math.min(20, daysBetween(career.currentDate, fixture.date) * 1.8 + recoveryBonus(career, getCareerClub(career.clubId))) + (minutes ? 3 : 8);
+  career.fatigue = clamp(career.fatigue + additionalMinutes - recovery, 0, 88);
+  const discussed = career.preparation?.id === 'coach-talk';
   if (minutes > 0) {
-    const workload = minutes * (0.25 - career.player.skills.stamina / 1000);
-    const recovery = career.round % 4 === 2 ? 5 : 10;
-    career.fatigue = clamp(career.fatigue + workload - recovery, 0, 88);
     career.form = clamp(career.form + (report.rating - 6.05) * 4.2 + report.goals * 0.8 + report.assists * 0.6, 32, 93);
-    const trust = (report.rating - 6.15) * 1.4 + (report.objective?.completed ? 3 : minutes >= 45 ? -1 : 0);
-    career.coachTrust = clamp(career.coachTrust + Math.round(trust), 0, 100);
+    if (kind !== 'national') {
+      const trust = (report.rating - 6.15) * 1.4 + (report.objective?.completed ? 3 + Number(discussed) : minutes >= 45 ? -1 : 0)
+        + report.goals * 1.5 + report.assists * 2;
+      career.coachTrust = clamp(career.coachTrust + Math.round(trust), 0, 100);
+    }
     const growth = (minutes / 90) * clamp(report.rating - 3.5, 0, 6.5) * 0.08;
     const emphasis = { rw: ['pace', 'control'], st: ['shooting', 'control'], cm: ['passing', 'control'], cb: ['defense', 'passing'] };
     const [main, secondary] = emphasis[career.player.position];
     growSkills(career, { [main]: growth, [secondary]: growth * 0.65, stamina: growth * 0.5 });
-    addMilestone(career, 'debut', 'Профессиональный дебют', `Первые минуты за «${CLUBS_BY_ID[career.clubId].name}». ${getLeague(career).name}.`);
-    if (report.started) addMilestone(career, 'start', 'Первый матч в основе', 'Тренер включил тебя в стартовый состав.');
-    if (report.goals) addMilestone(career, 'goal', 'Первый гол', 'Первый мяч в профессиональной карьере.');
-    if (report.assists) addMilestone(career, 'assist', 'Первая голевая передача', 'Партнёр завершил созданный тобой момент.');
+    if (kind === 'national') addMilestone(career, `debut-${report.level}`, 'Дебют за сборную', `Первые минуты за «${club.name}» в матче против «${getCareerClub(fixture.homeId === club.id ? fixture.awayId : fixture.homeId).name}».`);
+    else addMilestone(career, 'debut', 'Профессиональный дебют', `Первые минуты за «${club.name}». ${report.competitionName}.`);
+    if (report.started && kind !== 'national') addMilestone(career, 'start', 'Первый матч в основе', `Первый старт за «${club.name}» в матче от ${fixture.date}.`);
+    if (report.goals) addMilestone(career, 'goal', 'Первый гол', `Первый мяч за «${club.name}». ${report.competitionName}.`);
+    if (report.assists) addMilestone(career, 'assist', 'Первая голевая передача', `Партнёр завершил созданный тобой момент за «${club.name}». ${report.competitionName}.`);
     if (report.rating >= 8.5 && report.rating > previousBest) {
       addMilestone(career, 'excellent', 'Первый большой матч', `Оценка ${report.rating.toFixed(1).replace('.', ',')} за выступление.`);
     }
-  } else {
-    career.fatigue = Math.max(0, career.fatigue - 12);
   }
 
-  const wage = career.loan?.wage ?? career.contract.wage;
-  const bonus = report.objective?.completed ? Math.round(wage * 0.08) : 0;
+  const employed = getCareerClub(career.clubId);
+  report.coachMessage = coachFeedback(report, goals, discussed);
+  const finance = settleFinance(career, report, fixture, { club: employed, competition: kind });
   report.effects = {
     form: Math.round((career.form - before.form) * 10) / 10,
     fatigue: Math.round((career.fatigue - before.fatigue) * 10) / 10,
     coachTrust: career.coachTrust - before.coachTrust,
-    wage: wage + bonus,
-    bonus,
+    wage: finance.total,
+    bonus: finance.bonus,
   };
-  career.earnings += report.effects.wage;
-  career.round += 1;
+  report.finance = finance.operations;
+  career.currentDate = fixture.date;
+  const opponent = getCareerClub(fixture.homeId === club.id ? fixture.awayId : fixture.homeId);
+  recordSocialMatch(career, report, { fixture, home: getCareerClub(fixture.homeId), away: getCareerClub(fixture.awayId), goals,
+    ownClub: club, opponent, competition: report.competitionName, firstAppearance, derby: kind !== 'national' && Boolean(club.city && club.city === opponent.city) });
+  if (kind === 'league') career.round += 1;
   career.preparation = null;
   career.activeMatch = null;
   career.pendingReportId = report.fixtureId;
-  if (career.round === career.schedule.length) {
+  if (kind === 'league' && career.round === career.schedule.length) {
     const champion = getTable(career)[0].clubId;
-    if (champion === career.clubId) addMilestone(career, `title-${career.season}`, 'Чемпион лиги', `«${CLUBS_BY_ID[champion].name}» занял первое место. ${getLeague(career).name}, ${getSeasonLabel(career)}.`);
-    const seasonStats = getSeasonStats(career);
-    if (seasonStats.appearances >= 6 && seasonStats.rating >= 7.3 && (seasonStats.goals + seasonStats.assists >= 3 || career.player.position === 'cb' && seasonStats.minutes >= 480)) {
-      addMilestone(career, 'international', 'Приглашение в сборную', `Штаб сборной страны «${career.player.country}» пригласил тебя на тренировочный сбор.`);
+    if (champion === career.clubId) {
+      addMilestone(career, `title-${career.season}`, 'Чемпион лиги', `«${club.name}» занял первое место. ${getLeague(career).name}, ${getSeasonLabel(career)}.`);
+      recordSocialEvent(career, { id: `trophy-${career.season}-${career.leagueId}`, type: 'trophy', date: career.currentDate, club, competition: getLeague(career).name });
     }
   }
+  if ((kind === 'cup' || kind === 'continental') && /^(финал|final)$/i.test(fixture.stage) && fixture.result.winnerId === club.id) {
+    addMilestone(career, `trophy-${fixture.competitionId}-${career.season}`, report.competitionName, `Первое место с «${club.name}» в сезоне ${getSeasonLabel(career)}.`);
+    recordSocialEvent(career, { id: `trophy-${fixture.id}`, type: 'trophy', date: career.currentDate, club, competition: report.competitionName });
+  }
+  prepareUpcomingCompetition(career);
   saveCareer(career);
   return report;
 }
 
 export function train(career, id) {
   const training = TRAININGS.find((entry) => entry.id === id);
-  if (!training || career.preparation || career.activeMatch || !getNextFixture(career)) return false;
+  const fixture = getNextFixture(career);
+  if (!training || career.preparation || career.activeMatch || !fixture) return false;
   growSkills(career, training.skills);
   career.fatigue = clamp(career.fatigue + training.fatigue, 0, 88);
-  career.preparation = { id, round: career.round, season: career.season };
+  career.preparation = { id, round: career.round, season: career.season, fixtureId: fixture.id };
+  if (id === 'coach-talk') {
+    const objective = getTacticalObjective(career, fixture);
+    const decision = getDecision(career, fixture);
+    career.preparation.coachMessage = `«${decision.reason} ${objective.description} Выполни задачу, и я учту наш разговор после матча».`;
+  }
+  recordSocialEvent(career, { id: `preparation-${fixture.id}`, type: 'training', date: career.currentDate, trainingId: id, text: training.name });
   saveCareer(career);
   return true;
 }
@@ -858,11 +1049,20 @@ function summarize(reports) {
 }
 
 export function getSeasonStats(career) {
-  return summarize(career.reports.filter(({ season }) => season === career.season));
+  return summarize(career.reports.filter(({ season, kind }) => season === career.season && kind !== 'national'));
 }
 
 export function getCareerStats(career) {
-  return summarize(career.reports);
+  return summarize(career.reports.filter(({ kind }) => kind !== 'national'));
+}
+
+export function getNationalStats(career) {
+  const national = career.reports.filter(({ kind }) => kind === 'national');
+  return {
+    u21: summarize(national.filter(({ level }) => level === 'u21')),
+    senior: summarize(national.filter(({ level }) => level === 'senior')),
+    total: summarize(national),
+  };
 }
 
 export function getClubStats(career) {
@@ -876,41 +1076,67 @@ function makeOffer(career, club, type, reason) {
   const competitor = getCompetitor(club.id, career.player.position);
   const role = type === 'renewal' ? career.contract.role
     : type === 'loan' || competitorLevel(club.id, career.player.position) <= competitorLevel(career.clubId, career.player.position) ? 'Борьба за основу' : 'Игрок ротации';
-  const seasons = type === 'loan' ? 1 : 2;
-  const joinsSeason = type === 'transfer' && (club.leagueId !== career.leagueId || career.round === career.schedule.length)
+  const joinsSeason = type !== 'renewal' && (club.leagueId !== career.leagueId || !getNextFixture(career))
     ? career.season + 1 : career.season;
-  const terms = contractFor(club.id, joinsSeason, seasons, role);
-  const endSeason = type === 'renewal' ? career.contract.endSeason + seasons : terms.endSeason;
-  const wage = type === 'renewal' ? Math.round(career.contract.wage * 1.1) : terms.wage;
-  return { id: `${type}-${club.id}`, type, clubId: club.id, leagueId: club.leagueId, role, competitor, reason, seasons, joinsSeason, endSeason, wage };
+  const seasons = type === 'loan' || type === 'renewal' && career.contract.endSeason <= career.season && career.coachTrust < 48 ? 1 : 2;
+  const signedSeason = type === 'renewal' ? Math.max(career.season, career.contract.endSeason + 1) : joinsSeason;
+  const wage = type === 'renewal' ? Math.round(career.contract.wage * (career.coachTrust >= 55 ? 1.1 : 0.96)) : undefined;
+  const terms = buildContractTerms({ clubId: club.id, strength: club.strength, season: signedSeason, seasons, role,
+    age: career.player.age, status: Math.round((career.form + career.coachTrust) / 2), wage });
+  return { ...terms, id: `${type}-${club.id}`, type, leagueId: club.leagueId, competitor, reason, joinsSeason };
+}
+
+export function getTransferWindow(career) {
+  const date = career.currentDate || career.schedule[0][0].date;
+  const next = getNextFixture(career);
+  if (!next) return { open: true, label: 'Межсезонье', reason: 'Можно подписать договор на следующий сезон.', date };
+  const [, month, day] = date.split('-').map(Number);
+  if (month >= 7 && (month <= 8 || month === 9 && day <= 2)) {
+    return { open: true, label: 'Летнее окно', reason: 'Регистрация переходов до 2 сентября.', date };
+  }
+  if (month === 1 || month === 2 && day <= 2) {
+    return { open: true, label: 'Зимнее окно', reason: 'Регистрация переходов до 2 февраля.', date };
+  }
+  const winterOpen = `${career.season + 1}-01-01`;
+  if (date < winterOpen && next.date > winterOpen && daysBetween(date, next.date) > 24) {
+    return { open: true, label: 'Зимнее окно', reason: 'Открывается во время паузы календаря.', date: winterOpen };
+  }
+  return { open: false, label: 'Окно закрыто', reason: 'Переходы и аренды доступны летом и зимой. С клубом можно обсуждать продление договора.', date };
+}
+
+export function needsNewContract(career) {
+  return !getNextFixture(career) && !career.futureMove && career.contract.endSeason <= career.season;
 }
 
 export function getOffers(career) {
   if (career.activeMatch) return [];
   const currentClub = CLUBS_BY_ID[career.clubId];
   const last = career.reports.at(-1);
+  const window = getTransferWindow(career);
+  const offseason = !getNextFixture(career);
   const movable = career.round >= 1 && last && (career.lastMove === null || career.lastMove.season !== career.season || career.round - career.lastMove.round >= 3);
   const offers = [];
 
-  if (movable && !career.loan && !career.futureMove) {
+  if (movable && window.open && !career.loan && !career.futureMove) {
     const position = career.player.position;
     const alternatives = getClubs(career.leagueId).filter(({ id }) => id !== currentClub.id);
     alternatives.sort((a, b) => competitorLevel(a.id, position) - competitorLevel(b.id, position));
     const opening = career.leagueId === LEGACY_LEAGUE_ID
-      ? CLUBS_BY_ID[currentClub.id === 'temp' ? 'iskra' : 'temp'] : alternatives[0];
+      ? CLUBS_BY_ID[currentClub.id === 'temp' ? 'iskra' : 'temp'] : alternatives.find((candidate) =>
+        competitorLevel(candidate.id, position) <= competitorLevel(currentClub.id, position) + 2);
     const positionName = POSITIONS.find(({ id }) => id === career.player.position).name.toLowerCase();
     if (opening) offers.push(makeOffer(career, opening, 'transfer', `Клубу «${opening.name}» нужен ${positionName}. Скаут изучил твои выступления и предложил место в составе.`));
     const seasonStats = getSeasonStats(career);
-    if (seasonStats.appearances >= 2 && seasonStats.rating >= 7.1) {
+    if (seasonStats.appearances >= 2 && seasonStats.rating >= (hasActiveAgent(career) ? 6.8 : 7.1)) {
       const ambitious = career.leagueId === LEGACY_LEAGUE_ID && currentClub.id !== 'rubezh' ? CLUBS_BY_ID.rubezh
-        : alternatives.find(({ strength, id }) => strength > currentClub.strength && id !== opening?.id);
-      if (ambitious) offers.push(makeOffer(career, ambitious, 'transfer', `У клуба «${ambitious.name}» плотный календарь. Штаб ищет игрока твоей позиции для ротации после серии сильных выступлений.`));
+        : alternatives.find(({ strength, id }) => strength > currentClub.strength && strength - currentClub.strength < 13 && id !== opening?.id);
+      if (ambitious) offers.push(makeOffer(career, ambitious, 'transfer', `У клуба «${ambitious.name}» плотный календарь. Штаб ищет игрока твоей позиции для ротации после серии сильных выступлений.${hasActiveAgent(career) ? ' Агент подтвердил, что по позиции нужна глубина.' : ''}`));
     }
-    if (career.loanRequestedRound && career.round < career.schedule.length) {
+    if (career.loanRequestedRound && (!offseason || career.contract.endSeason > career.season)) {
       const loanClub = career.leagueId === LEGACY_LEAGUE_ID ? CLUBS_BY_ID[currentClub.id === 'bastion' ? 'iskra' : 'bastion'] : alternatives[0];
-      if (loanClub) offers.push(makeOffer(career, loanClub, 'loan', `«${loanClub.name}» хочет закрыть твою позицию до конца сезона. После аренды действует основной контракт.`));
+      if (loanClub) offers.push(makeOffer(career, loanClub, 'loan', `«${loanClub.name}» хочет закрыть твою позицию ${offseason ? 'на весь следующий сезон' : 'до конца сезона'}. После аренды действует основной контракт.`));
     }
-    if (career.round === career.schedule.length && seasonStats.appearances >= 6 && seasonStats.rating >= 6.7 && career.leagueId !== LEGACY_LEAGUE_ID) {
+    if (offseason && seasonStats.appearances >= 6 && seasonStats.rating >= 6.7 && career.leagueId !== LEGACY_LEAGUE_ID) {
       const offersAbroad = WORLD_CLUBS.filter((club) => club.leagueId !== career.leagueId
         && getClubs(club.leagueId).length >= 2 && Math.abs(club.strength - currentClub.strength) <= 7);
       offersAbroad.sort((a, b) => competitorLevel(a.id, position) - competitorLevel(b.id, position));
@@ -918,14 +1144,22 @@ export function getOffers(career) {
       if (abroad) offers.push(makeOffer(career, abroad, 'transfer', `Скауты клуба «${abroad.name}» из чемпионата «${getLeague(abroad.leagueId).name}» следили за тобой в этом сезоне. Они предлагают перейти к следующему сезону.`));
     }
   }
-  if (!career.loan && career.contract.endSeason <= career.season + 1 && career.round >= Math.floor(career.schedule.length / 2)) {
-    offers.push(makeOffer(career, currentClub, 'renewal', 'Тренер рассчитывает на тебя и готов сохранить место в команде на следующий сезон.'));
+  const employer = CLUBS_BY_ID[career.contract.clubId];
+  if (!career.futureMove && (!career.loan || offseason) && career.contract.endSeason <= career.season + 1 && career.round >= Math.floor(career.schedule.length / 2)) {
+    offers.push(makeOffer(career, employer, 'renewal', career.contract.endSeason <= career.season
+      ? 'Действующий договор заканчивается этим летом. Клуб предлагает новый срок, чтобы сохранить место в составе.'
+      : 'Тренер рассчитывает на тебя и готов сохранить место в команде на следующий сезон.'));
   }
-  return offers;
+  const available = offers.map((offer) => negotiatedOffer(career, offer)).filter(Boolean);
+  if (needsNewContract(career) && !available.length) {
+    const renewal = makeOffer(career, employer, 'renewal', 'После завершения переговоров клуб оставил фиксированный договор на один сезон с прежним окладом.');
+    available.push({ ...renewal, id: renewal.id + '-bridge', fixed: true, seasons: 1, endSeason: career.season + 1, wage: career.contract.wage });
+  }
+  return available;
 }
 
 export function canRequestLoan(career) {
-  if (career.round < 1 || career.activeMatch || career.loan || career.loanRequestedRound || career.futureMove || !getNextFixture(career)) return false;
+  if (career.round < 1 || career.activeMatch || career.loan || career.loanRequestedRound || career.futureMove || needsNewContract(career)) return false;
   return career.lastMove?.season !== career.season || career.round - career.lastMove.round >= 3;
 }
 
@@ -936,33 +1170,57 @@ export function requestLoan(career) {
   return true;
 }
 
+function applyClubMove(career, offer, date, previousClub) {
+  const terms = { wage: offer.wage, bonuses: offer.bonuses, seasons: offer.seasons, signedDate: date };
+  if (offer.type === 'loan') {
+    career.loan = { ...terms, originalClubId: career.clubId, endSeason: career.season, role: offer.role };
+  } else {
+    career.contract = offer.wage == null
+      ? contractFor(offer.clubId, career.season, offer.seasons, offer.role, career.player.age, career.coachTrust)
+      : { ...terms, clubId: offer.clubId, signedSeason: career.season, endSeason: offer.endSeason, role: offer.role };
+  }
+  career.clubId = offer.clubId;
+  career.coachTrust = 50;
+  career.preparation = null;
+  career.clubHistory.push({ clubId: offer.clubId, season: career.season, round: career.round, type: offer.type, date });
+  career.lastMove = { season: career.season, round: career.round };
+  career.loanRequestedRound = null;
+  addMilestone(career, offer.type, offer.type === 'loan' ? 'Первая аренда' : 'Первый трансфер', `Начинаешь новый этап в клубе «${getCareerClub(offer.clubId).name}».`);
+  recordSocialEvent(career, { id: `${offer.id || offer.type+'-'+offer.clubId}-${career.season}-${career.round}`,
+    type: offer.type, date, club: getCareerClub(offer.clubId), previousClub, text: offer.reason });
+}
+
 export function acceptOffer(career, id) {
   const offer = getOffers(career).find((candidate) => candidate.id === id);
   if (!offer) return false;
+  const previousClub = getCareerClub(career.clubId);
+  const signedDate = getTransferWindow(career).date;
+  const contract = { wage: offer.wage, bonuses: offer.bonuses, seasons: offer.seasons, signedDate };
+  settleFinanceTo(career, signedDate, { club: previousClub });
   if (offer.type === 'renewal') {
-    career.contract = { ...career.contract, endSeason: offer.endSeason, wage: offer.wage };
+    career.contract = { ...career.contract, ...contract, endSeason: offer.endSeason };
   } else if (offer.joinsSeason > career.season) {
-    career.futureMove = { clubId: offer.clubId, leagueId: offer.leagueId, season: offer.joinsSeason, seasons: offer.seasons, role: offer.role };
+    career.futureMove = { ...contract, clubId: offer.clubId, leagueId: offer.leagueId, season: offer.joinsSeason, role: offer.role, type: offer.type };
   } else {
-    if (offer.type === 'loan') {
-      career.loan = { originalClubId: career.clubId, endSeason: career.season, role: offer.role, wage: offer.wage };
-    } else {
-      career.contract = contractFor(offer.clubId, career.season, offer.seasons, offer.role);
-    }
-    career.clubId = offer.clubId;
-    career.coachTrust = 50;
-    career.clubHistory.push({ clubId: offer.clubId, season: career.season, round: career.round, type: offer.type });
-    career.lastMove = { season: career.season, round: career.round };
-    career.loanRequestedRound = null;
-    addMilestone(career, offer.type, offer.type === 'loan' ? 'Первая аренда' : 'Первый трансфер', `Начинаешь новый этап в клубе «${CLUBS_BY_ID[offer.clubId].name}».`);
+    career.currentDate = signedDate;
+    applyClubMove(career, offer, signedDate, previousClub);
+    prepareUpcomingCompetition(career);
   }
+  closeNegotiation(career, offer.id);
   saveCareer(career);
   return true;
 }
 
 export function startNextSeason(career) {
-  if (career.activeMatch || career.round !== career.schedule.length) return false;
+  if (career.activeMatch || getNextFixture(career) || career.round !== career.schedule.length || needsNewContract(career)) return false;
   const table = getTable(career);
+  const qualified = continentalQualifiers(table, career.leagueId, career.seed, career.season);
+  const nextLeagueId = career.futureMove?.leagueId || career.leagueId;
+  const nextSchedule = makeSchedule(career.season + 1, nextLeagueId);
+  const nextDate = nextSchedule[0][0].date;
+  const previousClub = getCareerClub(career.clubId);
+  const beforeNext = new Date(Date.parse(financeWeek(nextDate)) - 86400000).toISOString().slice(0, 10);
+  settleFinanceTo(career, beforeNext, { club: previousClub });
   career.history.push({
     season: career.season,
     leagueId: career.leagueId,
@@ -971,9 +1229,11 @@ export function startNextSeason(career) {
     stats: getSeasonStats(career),
     leaders: getLeaders(career),
     fixtures: career.schedule.flat(),
+    competitions: career.competitions,
   });
   career.season += 1;
   career.round = 0;
+  career.currentDate = nextDate;
   career.player.age += 1;
   if (career.player.age <= 22) {
     growSkills(career, { stamina: 0.6, control: 0.4 });
@@ -987,24 +1247,20 @@ export function startNextSeason(career) {
   career.form = Math.round((career.form + 62) / 2);
   if (career.loan) {
     career.clubId = career.loan.originalClubId;
-    career.clubHistory.push({ clubId: career.clubId, season: career.season, round: 0, type: 'return' });
+    career.clubHistory.push({ clubId: career.clubId, season: career.season, round: 0, type: 'return', date: nextDate });
     career.loan = null;
   }
   if (career.futureMove?.season === career.season) {
     const move = career.futureMove;
-    career.clubId = move.clubId;
     career.leagueId = move.leagueId;
-    career.contract = contractFor(move.clubId, career.season, move.seasons, move.role);
-    career.clubHistory.push({ clubId: career.clubId, season: career.season, round: 0, type: 'transfer' });
-    career.lastMove = { season: career.season, round: 0 };
+    applyClubMove(career, { ...move, type: move.type || 'transfer', endSeason: career.season + move.seasons - 1 }, nextDate, previousClub);
     career.futureMove = null;
-    career.coachTrust = 50;
-    addMilestone(career, 'transfer', 'Первый трансфер', `Начинаешь новый этап в клубе «${CLUBS_BY_ID[career.clubId].name}».`);
   }
-  career.schedule = makeSchedule(career.season, career.leagueId);
-  if (career.contract.endSeason < career.season) {
-    career.contract = contractFor(career.clubId, career.season, 1, 'Игрок ротации');
-  }
+  career.schedule = nextSchedule;
+  initCompetitions(career, getClubs(career.leagueId), qualified);
+  if (qualified.includes(career.clubId)) addMilestone(career, `continental-${career.season}`, 'Квалификация в Кубок континента',
+    `«${getCareerClub(career.clubId).name}» участвует в континентальной сетке нового сезона.`);
+  prepareUpcomingCompetition(career);
   saveCareer(career);
   return true;
 }
