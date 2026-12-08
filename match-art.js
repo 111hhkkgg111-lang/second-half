@@ -59,7 +59,12 @@ function stanceFor(speed, elapsed, number, sprinting, pose, poseTime, poseDurati
     torso: cycle * pace * .045, bob: Math.abs(cycle) * pace * .05,
   };
   if (kind === 'kick') {
-    Object.assign(stance, { stride: .11, rightFoot: recoil * 1.45, reach: recoil * .38, torso: recoil * .22 });
+    const swing = Math.sin(clamp(progress,0,1)*Math.PI);
+    Object.assign(stance,{stride:.06,leftFoot:-.15*recoil,rightFoot:swing*1.6-.25*recoil,reach:recoil*.38,torso:swing*.23});
+  } else if (kind === 'plant') {
+    Object.assign(stance,{stride:0,leftFoot:-.16,rightFoot:-.39,reach:.27,torso:-.20});
+  } else if (kind === 'turn') {
+    Object.assign(stance,{stride:.05,leftFoot:-.17*recoil,rightFoot:.25*recoil,reach:.34,torso:-.24*recoil,bob:.10});
   } else if (kind === 'trap') {
     Object.assign(stance, { stride: 0, leftFoot: recoil * .78, reach: recoil * .22, torso: -.08 });
   } else if (kind === 'tackle') {
@@ -75,7 +80,7 @@ function stanceFor(speed, elapsed, number, sprinting, pose, poseTime, poseDurati
 
 export function drawPlayerSprite(ctx, {
   x, y, r, heading = 0, speed = 0, elapsed = 0, number = 0, kit, paleKit, skin = '#be8c67',
-  goalkeeper = false, sprinting = false, pose = null, poseTime, poseDuration, bootStyle,
+  goalkeeper = false, sprinting = false, pose = null, poseTime, poseDuration, bootStyle, foot:dominantFoot,
 }) {
   const palette = kitPalette(kit, paleKit);
   const boots = Object.hasOwn(BOOTS, bootStyle) ? BOOTS[bootStyle] : null;
@@ -122,8 +127,9 @@ export function drawPlayerSprite(ctx, {
   ctx.rotate(torso + dive * .67);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  foot(-1, leftFoot);
-  foot(1, rightFoot);
+  const leftKick = dominantFoot === 'left' && ['kick','plant'].includes(pose?.kind);
+  foot(-1,leftKick ? rightFoot : leftFoot);
+  foot(1,leftKick ? leftFoot : rightFoot);
   arm(stride > 0 ? 1 : -1);
   arm(stride > 0 ? -1 : 1);
 
@@ -217,7 +223,7 @@ export function drawBallSprite(ctx, { x, y, r, z = 0, spin = 0 }) {
   ctx.restore();
 }
 
-export function drawGoalArt(ctx, { x, y, depth, width, direction }) {
+export function drawGoalArt(ctx, { x, y, depth, width, direction, impact }) {
   const back = x + direction * depth;
   const farY = y + width;
   ctx.save();
@@ -241,7 +247,8 @@ export function drawGoalArt(ctx, { x, y, depth, width, direction }) {
   ctx.beginPath();
   for (let row = .61; row < width; row += .61) {
     ctx.moveTo(x, y + row);
-    ctx.lineTo(back, y + row);
+    const wave = impact ? Math.sin(impact.time * 29 - Math.abs(y+row-impact.y)) * Math.exp(-impact.time*5) * .37 : 0;
+    ctx.quadraticCurveTo(x + direction*depth*.63,y+row+wave,back+direction*wave,y+row);
   }
   for (let column = .53; column < depth; column += .53) {
     const at = x + direction * column;

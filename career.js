@@ -665,6 +665,10 @@ export function getDecision(career, fixture = getNextFixture(career)) {
   const opponentLoad = crowded ? 90 - prior.minutes : 0;
   const rotation = kind === 'cup' ? 4 + opponentLoad * 0.065 : opponentLoad * 0.04;
   const priorAssist = recent.at(-1)?.assists > 0 || recent.at(-1)?.goals > 0;
+  const lastAppearance = recent.at(-1);
+  const repeatedLosses = (lastAppearance?.stats?.losses || 0) >= 3;
+  const effectiveCameo = lastAppearance && !lastAppearance.started && lastAppearance.minutes <= 27 &&
+    (priorAssist || lastAppearance.rating >= 6.8 && lastAppearance.objective?.completed) && !repeatedLosses;
   const agreedRole = career.preparation?.id === 'coach-talk' && career.preparation.fixtureId === fixture?.id;
   const fresh = career.fatigue < 45;
   const unavailable = career.fatigue >= 78;
@@ -679,6 +683,10 @@ export function getDecision(career, fixture = getNextFixture(career)) {
     reason = `Со старта играет ${competitor.name}. В дебюте получишь около двадцати минут, когда у соперника появятся свободные зоны.`;
   } else if (starter && kind === 'cup' && crowded && opponentLoad >= 50) {
     reason = `${competitor?.name || 'Основной игрок'} набрал много минут в чемпионате. Ты свеж и выйдешь в старте кубкового матча.`;
+  } else if (starter && effectiveCameo) {
+    reason = `После удачного выхода на ${lastAppearance.minutes} мин. (оценка ${lastAppearance.rating.toFixed(1).replace('.', ',')}) выбираю тебя в старт. ${competitor?.name || 'Конкурент'} начнёт в запасе.`;
+  } else if (repeatedLosses) {
+    reason = `В прошлом матче ты ${lastAppearance.stats.losses} раза потерял мяч. Сейчас сыграй проще и ищи ближайшего партнёра. ${starter ? 'Ты в стартовом составе.' : 'В основе '+(competitor?.name || 'конкурент')+'.'}`;
   } else if (starter && recent.length && average >= 6.5) {
     reason = `В последних матчах за клуб твоя средняя оценка ${average.toFixed(1).replace('.', ',')}. Ты заслужил место в основе.`;
   } else if (starter && fit) {
@@ -697,14 +705,19 @@ export function getDecision(career, fixture = getNextFixture(career)) {
     reason = `В схеме ${club.formation} на твоей позиции начнёт ${competitor.name}. Выход со скамейки даст шанс повлиять на концовку.`;
   }
   let entryMinute = career.form >= 68 ? 62 : 70;
-  if (priorAssist) entryMinute -= 7;
+  const extraMinutes = repeatedLosses ? -5 : effectiveCameo ? 10 : priorAssist ? 7 : 0;
+  entryMinute -= extraMinutes;
   if (kind === 'cup') entryMinute -= crowded ? 8 : 4;
   if (agreedRole && career.coachTrust >= 45) entryMinute -= 3;
   if (guaranteedDebutSub) entryMinute = 68;
   if (career.fatigue >= 55) entryMinute = 78;
   if (unavailable) entryMinute = 90;
   if (starter) entryMinute = 0;
-  return { role: starter ? 'starter' : 'bench', entryMinute, reason, competitor, formation: club.formation, competitorMinutes: opponentLoad };
+  return { role: starter ? 'starter' : 'bench', entryMinute, reason, competitor,
+    formation: club.formation, competitorMinutes: opponentLoad,
+    minutesNote: !starter && fresh && extraMinutes > 0 && !guaranteedDebutSub
+      ? `Ориентир — ${90-entryMinute} мин. Удачный прошлый матч добавил к плану ${extraMinutes} мин.` : '',
+  };
 }
 
 export function getTacticalObjective(career, fixture = getNextFixture(career)) {
@@ -714,6 +727,11 @@ export function getTacticalObjective(career, fixture = getNextFixture(career)) {
   const opponent = getCareerClub(opponentId);
   const role = career.player.position;
   const opponentPresses = /прессинг/i.test(opponent.style || '') || opponent.strength - getCareerClub(clubId).strength > 8;
+  const previous = career.reports.findLast(report=>report.clubId === clubId && report.minutes>0);
+  if ((previous?.stats?.losses || 0) >= 3) {
+    return {id:'secure',title:'Упростить первые передачи',
+      description:'После потерь в предыдущей игре найди свободного партнёра рядом. Сделай две точные передачи.',metric:'passes',target:2};
+  }
   if (role === 'rw') {
     return { id: 'flank', title: 'Дать атаке ширину', description: 'Откройся у линии и создай момент. Засчитывается голевая передача, созданный шанс или два открывания.', metric: 'flankPlay', target: 2 };
   }
@@ -1166,6 +1184,8 @@ export function canRequestLoan(career) {
 export function requestLoan(career) {
   if (!canRequestLoan(career)) return false;
   career.loanRequestedRound = { season: career.season, round: career.round };
+  recordSocialEvent(career,{id:`request-loan-${career.season}-${career.round}`,
+    type:'loan-request',date:career.currentDate,club:getCareerClub(career.clubId)});
   saveCareer(career);
   return true;
 }

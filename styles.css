@@ -473,3 +473,7 @@ button.timeline-fixture:hover,.next-fixture {background:#294637;border-radius:7p
 }
 .feed-post .post-reason {margin-top:5px;font-size:.81rem;color:var(--muted)}
 .archive-matches .calendar-row small {display:block;margin-left:auto;color:var(--muted);font-size:.68rem}
+.life-item-main {display:flex;align-items:center;gap:8px;min-width:0}
+.boot-sample {width:64px;height:53px;object-fit:contain;flex:0 0 64px;border-radius:10px;background:#1f4636}
+.life-cost-rate,.offer-compare {display:block;margin-top:3px;color:var(--muted)}
+.offer-compare {font-size:.84rem!important}

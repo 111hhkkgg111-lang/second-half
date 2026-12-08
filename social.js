@@ -265,7 +265,10 @@ function contributionPost(career, social, match) {
     comments: [{
       author: goal ? 'Болельщик' : scorer,
       body: goal ? 'Такой момент хочется пересмотреть.' : 'Ты оставил мне время для удара. Спасибо за передачу!',
-    }],
+    }, ...(goal ? [] : [
+      {author:'С правой трибуны',body:'Пас вовремя. Защитник уже повернулся к мячу.'},
+      {author:'У бровки',body:'Я бы хотел увидеть удар с этого фланга в следующий раз.'},
+    ])],
     illustration: {
       kind: goal ? 'goal' : 'assist', minute: event.minute, team: match.teamName,
       opponent: match.opponentName, scorer, assist, score: `${match.ownScore}:${match.opponentScore}`,
@@ -417,6 +420,17 @@ export function recordSocialEvent(career, event) {
     }
     return null;
   }
+  if (event.type === 'loan-request') {
+    const pledge = social.rolePledge;
+    if (pledge?.clubId === career.clubId && isoDay(pledge.date) && addDays(pledge.date,21) >= date) {
+      return addMessage(social,{
+        id:'loan-press:'+event.id,author:'Футбольный двор',kind:'press',date,
+        body:'Ты писал, что будешь бороться за старт в этом клубе, а теперь попросил аренду. Что изменилось?',
+        options:[{id:'minutes',label:'Нужны регулярные минуты'},{id:'pass',label:'Оставить без комментария'}],
+      });
+    }
+    return null;
+  }
   const teamName = nameOf(event.team, '');
   const newClub = nameOf(event.club, '');
   const previous = nameOf(event.previousClub, '');
@@ -480,7 +494,7 @@ export function getComposer(career, context) {
   if (upcoming) {
     choices.unshift(choice('upcoming', upcoming.derby ? 'Перед дерби' : 'Перед матчем',
       'Следующая игра против «' + upcoming.opponent + '».',
-      upcoming.derby ? ['focused','bold'] : ['focused'], 'before:' + upcoming.id));
+      upcoming.derby ? ['focused','ambitious','bold'] : ['focused','ambitious'], 'before:' + upcoming.id));
   }
   const interview = social.inbox.find(message => message.kind === 'press' && message.choiceId === 'talk');
   if (interview && latest?.participant) {
@@ -515,6 +529,12 @@ function writingFor(career, item, toneId, context) {
   }
   if (item.id === 'upcoming') {
     const upcoming = preMatch(career, context);
+    if (toneId === 'ambitious') {
+      career.social.rolePledge = {clubId:career.clubId,date:careerDate(career)};
+      return {body:`Впереди «${upcoming.opponent}». Буду бороться за место в старте здесь, в моём клубе.`,
+        gain:8,reactions:22,comments:[{author:'Домашний сектор',body:'Докажи это на поле.'}],
+        reason:'Клубные болельщики заметили твою цель.'};
+    }
     if (toneId === 'bold') {
       const plan = promiseForPosition(career.player.position);
       career.social.promises.push({
@@ -643,6 +663,7 @@ export function replyToMessage(career, id, choiceId) {
     market:['Сравни роль и условия в предложениях.','view-offers'],
     talk:['Интервью открыто среди поводов для своей публикации.','compose-interview'],
     pass:['Журналист отметил отказ от интервью.'],
+    minutes:['Журналист записал ответ: аренда нужна, чтобы регулярно играть и расти.'],
     loan:['Агент проверит возможность аренды и доступные окна.','request-loan'],
     stay:['Агент принял твоё решение остаться.'],
     review:['Разбор эпизода помог показать тренерскому штабу, что ты готов учиться.'],

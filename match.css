@@ -423,3 +423,11 @@
   .match-drill h2 { margin: 2px 0; }
   .match-modal { padding: 13px; }
 }
+
+.match-actions {grid-template-areas:'cross shot' 'through pass'}
+.match-through {grid-area:through;background-color:#19384a;border-color:#8ec4d3;color:#dcf7ff}
+.match-press {grid-area:cross}
+.match-contain {grid-area:through}
+.match-stick[data-sprinting=true] {border-color:#d9ff76;box-shadow:0 0 0 4px #d9ff763e,0 6px 21px #08271eaa}
+.match-replay {position:absolute;z-index:5;top:max(83px, calc(env(safe-area-inset-top) + 77px));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:7px 8px 7px 13px;border:1px solid #abc8a47f;border-radius:10px;background:#102b20eb;color:#e5f7d8;font-size:.83rem;font-weight:800;pointer-events:auto}
+.match-replay .match-quiet {min-height:36px}

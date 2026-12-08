@@ -139,6 +139,16 @@ export class MatchAudio {
         this.noise(620, .47, .14, .24, { attack: .005, offset: .21 });
         this.noise(410, .4, .58, .16, { attack: .12, delay: .04 });
         break;
+      case 'parry':
+        this.tone(186,65,.14,.26,{waveform:'triangle'});
+        this.noise(1090,.76,.14,.26,{attack:.007,offset:.21});
+        this.tone(92,44,.08,.14,{delay:.11});
+        break;
+      case 'post':
+        this.tone(1360,1180,.27,.12,{waveform:'sine'});
+        this.tone(2260,1830,.18,.079,{waveform:'triangle'});
+        this.noise(615,.58,.23,.13,{delay:.11,attack:.07});
+        break;
       case 'goal':
         this.noise(515, .42, 1.7, .39, { attack: .22, offset: .01 });
         this.noise(1940, .72, 1.35, .29, { delay: .16, attack: .16, offset: .33 });
