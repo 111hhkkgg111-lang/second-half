@@ -219,6 +219,12 @@ function matchContext(career, report, context) {
   const turnover = participant && (report.actions || []).find(action => action.type === 'loss');
   const defending = participant && (report.actions || []).find(action =>
     /перехват|отбор|накрыл|подстрахов|давлени/i.test(action.text || '') && action.type !== 'loss');
+  const creating = participant && (report.actions || []).find(action =>
+    action.stat === 'chances' || /вывел партнёра на удар|передачей в опасную зону/i.test(action.text || ''));
+  const run = participant && (report.actions || []).find(action =>
+    action.stat === 'runs' || /открылся|ушёл от опекуна/i.test(action.text || ''));
+  const positionMistake = participant && (report.actions || []).find(action =>
+    action.stat === 'positionErrors' || /ушёл за линию обороны слишком рано|оставил сопернику пространство/i.test(action.text || ''));
   return {
     id: report.fixtureId, date, kind, teamName, opponentName, ownId,
     opponentId: opponent?.id || (ownHome ? report.awayId : report.homeId),
@@ -229,6 +235,9 @@ function matchContext(career, report, context) {
     substitution: substitution?.minute ?? null, turnoverMinute: turnover?.minute ?? null,
     turnoverText: turnover?.text || '', defensiveMinute: defending?.minute ?? null,
     defensiveText: defending?.text || '', objective: Boolean(report.objective?.completed),
+    createdMinute: creating?.minute ?? null, createdText: creating?.text || '', chances: report.stats?.chances || 0,
+    runMinute: run?.minute ?? null, runText: run?.text || '',
+    positionMistakeMinute: positionMistake?.minute ?? null, positionMistakeText: positionMistake?.text || '',
   };
 }
 
@@ -266,8 +275,8 @@ function contributionPost(career, social, match) {
       author: goal ? 'Болельщик' : scorer,
       body: goal ? 'Такой момент хочется пересмотреть.' : 'Ты оставил мне время для удара. Спасибо за передачу!',
     }, ...(goal ? [] : [
-      {author:'С правой трибуны',body:'Пас вовремя. Защитник уже повернулся к мячу.'},
-      {author:'У бровки',body:'Я бы хотел увидеть удар с этого фланга в следующий раз.'},
+      {author:'С правой трибуны',body:`Пас на ${event.minute}-й был точным. ${match.status === 'win' ? 'Такую победу запомним.' : 'Ещё бы один такой момент.'}`},
+      {author:'У бровки',body:match.turnoverMinute != null ? `Хороший ассист. А потерю на ${match.turnoverMinute}-й уже разобрали?` : 'Я бы хотел увидеть удар с этого фланга в следующий раз.'},
     ])],
     illustration: {
       kind: goal ? 'goal' : 'assist', minute: event.minute, team: match.teamName,
@@ -302,10 +311,22 @@ function matchPost(career, social, match, firstAppearance) {
       ? `вышел на замену на ${match.substitution}-й минуте` : `провёл на поле ${match.minutes} мин.`;
     addPost(social, {
       id: 'match:' + match.id, kind: 'club', author: match.teamName, role: roleOfPost(match.kind), date: match.date,
-      body: `${career.player.name} дебютировал за команду и ${debut}. ${resultLine(match)} · ${match.competition}.`,
+      body: `${career.player.name} дебютировал за команду и ${debut}. ${resultLine(match)} · ${match.competition}.${match.createdText ? ` На ${match.createdMinute}-й минуте создал момент. ${match.createdText}` : ''}`,
       reactions: 24 + Math.round(match.rating * 2), followerDelta: delta,
       reason: 'Первые минуты привлекли внимание клубных болельщиков.',
       comments: [{ author:'Болельщик', body: 'Добро пожаловать в команду!' }],
+    });
+    return;
+  }
+  if (match.createdText && (match.kind === 'cup' || match.derby || match.chances >= 2)) {
+    const outcome = match.status === 'loss' ? 'Команде всё же не хватило голов.' : 'В следующем матче хотелось бы увидеть больше таких передач.';
+    addPost(social, {
+      id:'match:' + match.id, kind:'press', author:'Футбольный обозреватель', role:'Издание', date:match.date,
+      body:`${resultLine(match)}. Разбор момента на ${match.createdMinute}-й минуте. ${career.player.name}: ${match.createdText}`,
+      reactions:18 + (match.derby ? 13 : 0), comments:[
+        {author:'Домашний сектор',body:'Хорошо увидел открывание партнёра.'},
+        {author:'С другой трибуны',body:match.turnoverMinute != null ? `После потери на ${match.turnoverMinute}-й пришлось возвращаться назад.` : outcome},
+      ],
     });
     return;
   }
@@ -488,6 +509,7 @@ export function getComposer(career, context) {
   ];
   if (latest) {
     const tones = latest.status === 'loss' ? ['support','calm'] : latest.status === 'win' ? ['celebrate','calm'] : ['calm','support'];
+    if (latest.participant && latest.positionMistakeText && !latest.turnoverText) tones.push('reflect');
     if (latest.participant && latest.turnoverText) tones.push('reflect','reply');
     choices.unshift(choice('match', 'После матча', resultLine(latest), tones, 'after:' + latest.id));
   }
@@ -553,7 +575,10 @@ function writingFor(career, item, toneId, context) {
   const interest = 3 + (match.derby ? 10 : 0) + (item.id === 'interview' ? 8 : 0);
   const event = match.contribution;
   if (toneId === 'reflect') {
-    return {body:`${headline}На ${match.turnoverMinute}-й минуте я потерял мяч. Хочу пересмотреть эпизод и раньше увидеть свободного партнёра.`,
+    const text = match.turnoverText
+      ? `На ${match.turnoverMinute}-й минуте я потерял мяч. Хочу пересмотреть эпизод и раньше увидеть свободного партнёра.`
+      : `Вернусь к эпизоду на ${match.positionMistakeMinute}-й минуте. ${match.positionMistakeText} Хочу лучше выбрать позицию в такой ситуации.`;
+    return {body:headline+text,
       gain:interest + (match.status === 'loss' ? 9 : 5), reactions:20 + interest, trust:match.status === 'loss' ? 1 : 0,
       comments:[{author:'Корреспондент «Футбольного двора»',body:'Даже после тяжёлого матча можно назвать конкретный эпизод. Это полезно.'}],
       reason:'Разбор собственной потери вызвал предметный разговор о матче.'};
@@ -575,12 +600,17 @@ function writingFor(career, item, toneId, context) {
   const contribution = event?.assistId === PLAYER_ID
     ? `На ${event.minute}-й минуте удалось вывести ${event.scorerName} на удар.`
     : event?.scorerId === PLAYER_ID ? `Запомню свой гол на ${event.minute}-й минуте.`
+    : match.createdText ? `Запомню момент на ${match.createdMinute}-й минуте. ${match.createdText}`
+    : match.defensiveText ? `Мой момент на ${match.defensiveMinute}-й минуте. ${match.defensiveText}`
+    : match.runText ? `Запомню рывок на ${match.runMinute}-й минуте. ${match.runText}`
     : match.participant ? `Провёл на поле ${match.minutes} мин. и продолжаю работать над своей ролью.` : 'Сегодня я остался в запасе.';
+  const episode = event?.minute ?? match.createdMinute ?? match.defensiveMinute ?? match.runMinute;
   const extension = toneId === 'celebrate' ? ' Спасибо за поддержку на трибунах!' : '';
   return {body:headline+contribution+extension,gain:interest+(event ? 18 : (match.participant ? 5 : 1)),
     reactions:8+interest+(event ? 29 : 0),comments:[{author:event?.assistId === PLAYER_ID ? event.scorerName : 'Болельщик',
-      body:event?.assistId === PLAYER_ID ? 'Хорошо, что нашёл меня в том эпизоде.' : 'Увидимся в следующем туре.'}],
-    reason:event ? 'Подписчики увидели конкретный момент из матча.' : 'Запись прочитали клубные болельщики.'};
+      body:event?.assistId === PLAYER_ID ? 'Хорошо, что нашёл меня в том эпизоде.'
+        : episode != null ? `Помню эпизод на ${episode}-й. Ждём тебя в следующей игре.` : 'Увидимся в следующем туре.'}],
+    reason:episode != null ? 'Подписчики увидели конкретный момент из матча.' : 'Запись прочитали клубные болельщики.'};
 }
 
 export function publishPost(career, occasionId, toneId, context) {

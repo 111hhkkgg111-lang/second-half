@@ -8,6 +8,7 @@
   --hud-left: max(13px, env(safe-area-inset-left));
   --hud-right: max(13px, env(safe-area-inset-right));
   --hud-bottom: max(12px, env(safe-area-inset-bottom));
+  --buttons-offset-x: calc(var(--buttons-x, 0px) * var(--controls-offset-factor, 1));
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -245,7 +246,7 @@
 }
 .match-stick {
   position: relative;
-  width: clamp(95px, 15vw, 148px);
+  width: calc(clamp(95px, 13vw, 142px) * var(--stick-size, 1));
   aspect-ratio: 1;
   display: grid;
   place-items: center;
@@ -303,6 +304,8 @@
   align-items: end;
   justify-items: end;
   gap: 7px 10px;
+  transform: translate(calc(-1 * var(--buttons-offset-x)), calc(-1 * var(--buttons-y, 0px)));
+  opacity: var(--buttons-opacity, .9);
 }
 .match-control {
   --charge: 0%;
@@ -368,7 +371,7 @@
   inset: 0;
   margin: auto;
   max-height: min(85%, 680px);
-  width: min(90vw, 414px);
+  width: min(92vw, 510px);
   max-width: none;
   overflow: auto;
   border: 1px solid var(--match-outline);
@@ -377,12 +380,87 @@
   background: #142c23;
   color: var(--match-ink);
   box-shadow: 0 13px 50px #04150d9c;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
 }
 .match-modal::backdrop { background: #0c251dc3; }
 .match-modal-kicker { color: var(--match-lime); font-size: .64rem; font-weight: 870; letter-spacing: .14em; margin: 0 0 4px; }
 .match-modal h2 { margin: 0 0 12px; font-size: 1.43rem; }
 .match-modal-actions { display: grid; gap: 6px; }
+.match-modal-actions > .match-action { grid-column: 1 / -1; }
 .match-modal .match-quiet { text-align: left; }
+.match-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 43px;
+  font-size: .79rem;
+  color: var(--match-ink);
+}
+.match-modal-actions .match-setting { grid-column: 1 / -1; }
+.match-setting select {
+  min-width: 0;
+  min-height: 39px;
+  height: 39px;
+  border: 1px solid var(--match-outline);
+  border-radius: 7px;
+  background: #253e32;
+  color: var(--match-ink);
+  padding: 3px 6px;
+  font: inherit;
+}
+.match-setting input[type=range] {
+  width: 100%;
+  min-height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--match-lime);
+  touch-action: pan-y;
+}
+.match-control-settings { margin-top: 9px; border-top: 1px solid var(--match-outline); }
+.match-control-settings summary { cursor: pointer; min-height: 42px; padding: 12px 0 7px; color: var(--match-lime); font-size: .85rem; font-weight: 750; }
+.match-settings-preview {
+  position: relative;
+  height: 58px;
+  overflow: hidden;
+  border: 1px solid #79978365;
+  border-radius: 7px;
+  background: repeating-linear-gradient(90deg, #274d38 0 28px, #2e5740 28px 56px);
+}
+.match-settings-stick,
+.match-settings-buttons { position: absolute; display: block; border-radius: 50%; }
+.match-settings-stick {
+  left: 12px;
+  bottom: 8px;
+  width: calc(31px * var(--stick-size, 1));
+  aspect-ratio: 1;
+  border: 2px solid #cfe7c3a9;
+  background: radial-gradient(circle, #cfe7c3a9 30%, #214c3740 33%);
+}
+.match-settings-buttons {
+  right: calc(12px + var(--buttons-offset-x) * .55);
+  bottom: calc(7px + var(--buttons-y, 0px) * .36);
+  width: 18px;
+  height: 18px;
+  background: #d9ff76;
+  box-shadow: -23px 0 #9cbe99, 0 -21px #9cbe99;
+  opacity: var(--buttons-opacity, .9);
+}
+@media (min-width: 410px) { .match-modal-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 650px) and (min-height: 570px) {
+  .match-settings-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+  .match-settings-preview { grid-column: 1 / -1; }
+  .match-control-settings .match-setting {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    min-height: 49px;
+    padding-block: 4px;
+  }
+}
+@media (orientation: portrait) { .match-view { --controls-offset-factor: .4; } }
 .match-modal-guide {
   display: grid;
   gap: 7px;
@@ -411,7 +489,7 @@
   .match-icon { width: 37px; height: 37px; border-radius: 8px; }
   .match-scoreboard { min-height: 31px; }
   .match-context { top: calc(var(--hud-top) + 44px); }
-  .match-stick { width: 91px; }
+  .match-stick { width: calc(87px * var(--stick-size, 1)); }
   .match-stamina { width: 66px; }
   .match-control { width: 60px; padding-top: 6px; padding-bottom: 6px; }
   .match-pass { width: 69px; }

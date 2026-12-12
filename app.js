@@ -2,7 +2,7 @@ import {
   getCareerClub, getFixture, getCareerCalendar, getNextWeek, getInitialContract, getNationalStats, getTransferWindow, needsNewContract, CATALOG_COUNTRIES, CATALOG_LEAGUES, POSITIONS, PROFILES, TRAININGS, SKILLS,
   createCareer, loadCareer, saveCareer, getLeague, getSeasonLabel, getClubs, getTacticalObjective,
   getPendingReport, acknowledgeReport, completeTutorial, encodeCareer, decodeCareer,
-  deleteCareer, getInitialClubs, getStartingRole, getCompetitor, getNextFixture, getDecision,
+  deleteCareer, getInitialClubs, getStartingRole, getCompetitor, getNextFixture, getDecision, getDressingLineup, getFixtureOutlook, getReportMoments,
   getTable, getLeaders, getSeasonStats, getCareerStats, getClubStats, startMatch, finishMatch,
   train, getOffers, acceptOffer, canRequestLoan, requestLoan, startNextSeason,
 } from './career.js';
@@ -163,13 +163,20 @@ function clubList() {
     [team.name, team.city, team.sourceName].some(value => normalize(value).includes(query)));
 }
 
+function roleOutlook(role) {
+  if (role === 'Основа') return 'Готовься к стартовому составу.';
+  if (role === 'Борьба за основу') return 'За место в старте можно бороться с первых туров.';
+  if (role === 'Игрок ротации') return 'Первые минуты чаще приходят со скамейки и в кубке.';
+  return 'Регулярные минуты придётся заработать со скамейки.';
+}
+
 function renderClubList() {
   const results = app.querySelector('[data-club-list]');
   const detail = app.querySelector('[data-club-detail]');
   if (!results || !detail) return;
   const teams = clubList();
   if (!teams.some(team => team.id === focusedClubId)) focusedClubId = teams[0]?.id;
-  results.innerHTML = teams.length ? teams.map(team => `<button class="club-picker ${focusedClubId === team.id ? 'chosen' : ''}" data-action="view-club:${team.id}" aria-pressed="${focusedClubId === team.id}">${badge(team.id)}<span><strong>${safe(team.name)}</strong><small>${safe(team.city || '')}</small></span><b>${team.strength}</b></button>`).join('') : empty('По этому запросу клубы не найдены.');
+  results.innerHTML = teams.length ? teams.map(team => `<button class="club-picker ${focusedClubId === team.id ? 'chosen' : ''}" data-action="view-club:${team.id}" aria-pressed="${focusedClubId === team.id}">${badge(team.id)}<span><strong>${safe(team.name)}</strong><small>${safe(getStartingRole(team.id,draft.position))}</small></span><b title="Оклад в неделю">${money(getInitialContract(team.id,draft.position).wage)}<small>в неделю</small></b></button>`).join('') : empty('По этому запросу клубы не найдены.');
   const team = focusedClubId ? club(focusedClubId) : null;
   if (!team) {
     detail.innerHTML = empty('Выбери клуб, чтобы посмотреть условия.');
@@ -177,7 +184,6 @@ function renderClubList() {
   }
   const competitor = getCompetitor(team.id,draft.position);
   const role = getStartingRole(team.id,draft.position);
-  const expected = /основ/iu.test(role) && !/борьба/iu.test(role) ? 'Вероятен старт' : /ротац/iu.test(role) ? 'Выходы со скамейки' : 'Минуты нужно заработать';
   const league = chosenLeague();
   const source = team.rosterSources?.[competitor?.sourceIndex] || team.rosterSource || league?.rosterSource || league?.source;
   const sourceUrl = typeof source === 'string' && /^https:\/\//.test(source) ? source : source?.url;
@@ -186,12 +192,13 @@ function renderClubList() {
   const rosterDate = source?.date || team.rosterDate || league?.rosterDate || team.dataDate || league?.season || '';
   const previewSquad = competitor ? [competitor,...squad.filter(person => person.id !== competitor.id)] : squad;
   detail.innerHTML = `<div class="club-feature" style="--club-color:${team.color}">${badge(team.id,'large')}<div><span class="kicker">${safe(league?.name || 'Северная лига')}</span><h2>${safe(team.name)}</h2><p>${safe(team.city || '')} · ${safe(team.formation || '')}</p></div></div>
-    <div class="club-signing"><div><span class="kicker">ТВОЯ РОЛЬ</span><strong>${safe(role)}</strong><small>${expected} · контракт на 2 сезона</small></div>
+    <div class="club-signing"><div><span class="kicker">ТВОЯ РОЛЬ</span><strong>${safe(role)}</strong><small>${roleOutlook(role)}</small></div>
     <div><span class="kicker">КОНКУРЕНТ НА ПОЗИЦИИ</span><strong>${competitor?.name ? safe(competitor.name) : 'Данных пока нет'}</strong><small>${safe(POSITIONS.find(p => p.id === draft.position).name)}${competitor?.level ? ' · '+competitor.level+'/100' : ''}${team.rosterSources ? ' · игровая роль' : ''}</small></div></div>
+    <div class="club-contract">${contractTerms(terms)}${button('Подписать контракт','choose:'+team.id,'primary','check')}</div>
     <div class="squad-preview"><div class="section-title"><h3>Состав</h3><span>${safe(rosterDate)}</span></div>
     ${previewSquad.length ? `<ul>${previewSquad.slice(0,9).map(person => `<li><span>${rosterPosition(person.position)}</span><strong>${safe(person.name)}</strong></li>`).join('')}</ul>` : empty('Проверенный состав пока недоступен.')}
     <p>${squad.length ? safe(team.rosterCoverage || 'Проверенная часть состава') : 'Имена футболистов не подтверждены.'}${sourceUrl ? ` · <a href="${safe(sourceUrl)}" target="_blank" rel="noopener noreferrer">Источник состава</a>` : ''}</p>
-    </div>${contractTerms(terms)}${button('Подписать контракт','choose:'+team.id,'primary','check')}`;
+    </div>`;
 }
 
 function clubChoice() {
@@ -238,14 +245,26 @@ function weekPanel(week) {
   if (!week.fixture) return '';
   const fixtures = week.fixtures || [];
   return `<section class="card panel week-card"><div class="section-title"><h2>Футбольная неделя</h2>${tag(week.days ? 'До матча '+week.days+' дн.' : 'День матча')}</div>
-    <p>${safe(week.objective?.title || '')}${week.objective?.description ? '. '+safe(week.objective.description) : ''}</p>
     ${week.coachMessage ? `<p class="coach-quote">${safe(week.coachMessage)}</p>` : ''}
-    <div class="week-fixtures">${fixtures.map(fixture => calendarEntry(fixture)).join('')}</div></section>`;
+    <div class="week-fixtures">${fixtures.map(fixture => `<div class="${fixture.id === week.fixture.id ? 'next-fixture' : ''}">${calendarEntry(fixture)}</div>`).join('')}</div></section>`;
 }
 
 function preparation() {
   const chosen = career.preparation?.id;
   return `<section class="prep-section">${headline('Подготовка к туру')}<div class="training-grid">${TRAININGS.map((exercise) => `<button class="card training ${chosen === exercise.id ? 'chosen' : ''}" data-action="train:${exercise.id}" ${chosen || career.activeMatch ? 'disabled' : ''}><span class="feature-icon">${icon(trainingIcons[exercise.id] || 'target')}</span><span><strong>${exercise.name}</strong><small>${exercise.description}</small></span>${chosen === exercise.id ? icon('check',17) : ''}</button>`).join('')}</div></section>`;
+}
+
+function decisionDetails(decision) {
+  const { competitor, rival } = decision;
+  return `<div class="selection-details">
+    <div><span>Твой выход</span><strong>${decision.role === 'starter' ? 'С первых минут' : decision.entryMinute < 90 ? 'Около '+decision.entryMinute+'′' : 'Плановый отдых'}</strong></div>
+    ${competitor ? `<div><span>Прямой конкурент</span><strong>${safe(competitor.name)}</strong>${rival?.matches ? `<small>Около ${rival.minutes} мин. за посл. ${rival.matches} ${rival.matches === 1 ? 'матч' : 'матча'}${rival.contributions ? ' · гол+пас '+rival.contributions : ''}</small>` : ''}</div>` : ''}
+  </div>`;
+}
+
+function reportHighlight(action, theme) {
+  if (!action) return '';
+  return `<div class="moment-tile ${theme}"><time>${Math.floor(action.minute)}′</time><div><span>${theme === 'up' ? 'Удалось' : 'Работа над ошибкой'}</span><strong>${safe(action.text)}</strong></div></div>`;
 }
 
 function dashboard() {
@@ -256,24 +275,43 @@ function dashboard() {
   const table = getTable(career);
   const last = reportLatest();
   const season = getSeasonStats(career);
-  const turningPoint = last?.actions?.find(item => item.delta > 0) || last?.actions?.[0];
+  const moments = getReportMoments(last);
+  const matchClub = f ? club(f.controlledId || career.clubId) : currentClub;
   return layout(`<div class="page-heading dashboard-heading"><div><span class="kicker">${leagueName().toUpperCase()} · СЕЗОН ${seasonLabel()}</span><h1>Моя карьера</h1></div><div class="round-label">${icon('calendar',19)} ${f ? safe(f.stage || (f.kind && f.kind !== 'league' ? f.competitionName : 'Тур '+(career.round+1)+' из '+career.schedule.length)) : 'Сезон завершён'}</div></div>
-    ${f ? `<section class="hero career-hero"><div class="hero-content"><span class="eyebrow"><i></i> ${safe(fixtureTitle(f)).toUpperCase()} · ${fixtureDate(f).toUpperCase()}</span>
-    ${matchup(f.homeId,f.awayId,'—','hero-matchup')}<div class="hero-actions">${button(career.activeMatch ? 'Продолжить матч' : 'В раздевалку',career.activeMatch ? 'play' : 'nav:dressing','primary','play')}<span>${career.activeMatch ? Math.floor(career.activeMatch.minute)+'′ · Матч в игре' : labelRole(coach.role)}</span></div></div></section>` :
+    ${f ? `<section class="hero career-hero fixture-hero" style="--club-color:${matchClub.color}"><div class="hero-content"><span class="eyebrow"><i></i> ${safe(fixtureTitle(f)).toUpperCase()} · ${fixtureDate(f).toUpperCase()}</span>
+    ${matchup(f.homeId,f.awayId,career.activeMatch ? career.activeMatch.homeScore+' : '+career.activeMatch.awayScore : '—','hero-matchup')}<div class="hero-actions">${button(career.activeMatch ? 'Продолжить матч' : 'В раздевалку',career.activeMatch ? 'play' : 'nav:dressing','primary','play')}<span>${career.activeMatch ? Math.floor(career.activeMatch.minute)+'′ · Матч в игре' : labelRole(coach.role)}</span></div></div><div class="fixture-brief"><div><span class="kicker">ЧТО РЕШАЕТ МАТЧ</span><p>${safe(week.outlook?.meaning)}</p></div><div><span class="kicker">ТВОЯ ЗАДАЧА</span><h2>${safe(week.objective?.title)}</h2><p>${safe(week.objective?.description)}</p></div></div></section>` :
     `<section class="hero career-hero"><div class="hero-content"><span class="eyebrow"><i></i> ИТОГИ СЕЗОНА ${seasonLabel()}</span><h2>Чемпион — «${club(table[0].clubId).name}»</h2><p>«${currentClub.name}» занял ${table.findIndex(({clubId}) => clubId === career.clubId)+1}-е место.</p>${needsNewContract(career) ? button('Выбрать контракт','nav:offers') : button('Начать новый сезон','season')}</div></section>`}
     <div class="dashboard-grid"><div>
-      ${weekPanel(week)}
-      ${f ? `<section class="card coach-card"><div class="coach-header"><span class="feature-icon">${icon('player')}</span><div><span class="kicker">РЕШЕНИЕ ТРЕНЕРА</span><h2>${currentClub.coach}</h2></div>${tag(labelRole(coach.role))}</div><p>${safe(coach.reason)}</p>${coach.minutesNote ? `<p class="coach-quote">${safe(coach.minutesNote)}</p>` : ''}<div class="coach-meta"><span>Доверие <strong>${Math.round(career.coachTrust ?? 50)}</strong></span><span>Схема <strong>${currentClub.formation}</strong></span><span>Конкурент <strong>${safe(coach.competitor?.name || 'Состав уточняется')}${coach.competitor?.level ? ' · '+coach.competitor.level : ''}</strong></span></div></section>` : ''}
+      ${f ? `<section class="card coach-card"><div class="coach-header"><span class="feature-icon">${icon('player')}</span><div><span class="kicker">РЕШЕНИЕ ТРЕНЕРА</span><h2>${safe(matchClub.coach || 'Штаб сборной')}</h2></div>${tag(labelRole(coach.role))}</div><p>${safe(coach.reason)}</p>${decisionDetails(coach)}${coach.minutesNote ? `<p class="coach-quote">${safe(coach.minutesNote)}</p>` : ''}${coach.scheduleNote ? `<p>${safe(coach.scheduleNote)}</p>` : ''}<div class="coach-meta"><span>Доверие <strong>${Math.round(career.coachTrust ?? 50)}</strong></span><span>Твоя позиция <strong>${safe(userPos().name)}</strong></span></div></section>` : ''}
       ${f && !career.activeMatch ? preparation() : ''}
       ${f && !career.tutorialCompleted && !career.activeMatch ? `<section class="card latest-card"><div><span class="kicker">ТРЕНИРОВОЧНОЕ ПОЛЕ</span><h2>Освой управление</h2><p>Движение, передача и удар за несколько минут.</p></div>${button('Тренировка','practice','secondary','play')}</section>` : ''}
-      ${last ? `<section class="card latest-card"><div><span class="kicker">ПОСЛЕДНИЙ МАТЧ</span><h2>${club(last.homeId).name} ${last.homeScore}:${last.awayScore} ${club(last.awayId).name}</h2><p>${last.minutes} мин. · Оценка ${last.minutes ? number(last.rating) : '—'}</p>${turningPoint ? `<p class="latest-action">${Math.floor(turningPoint.minute)}′ · ${safe(turningPoint.text || turningPoint.label)}</p>` : ''}</div>${button('Отчёт','latest','secondary')}</section>` : ''}
+      ${last ? `<section class="card panel latest-match"><div class="section-title"><div><span class="kicker">ПОСЛЕДНИЙ МАТЧ</span><h2>${safe(club(last.homeId).name)} ${last.homeScore}:${last.awayScore} ${safe(club(last.awayId).name)}</h2><p>${last.minutes} мин. · Оценка ${last.minutes ? number(last.rating) : '—'}</p></div>${button('Отчёт','latest','secondary')}</div>${reportHighlight(moments.positive,'up')}${reportHighlight(moments.improve,'down')}</section>` : ''}
     </div><aside class="dashboard-aside">
+      ${weekPanel(week)}
       <section class="card compact-profile"><div class="profile-top"><img src="${avatar(career.player.appearance)}" alt=""><div><span class="kicker">МОЙ ФУТБОЛИСТ</span><h2>${safe(career.player.name)}</h2><p>${userPos().name} · ${career.player.age} лет</p></div></div>
       <div class="metric-bars"><div><span>Форма <b>${Math.round(career.form)}</b></span><progress max="100" value="${career.form}"></progress></div><div><span>Усталость <b>${Math.round(career.fatigue)}</b></span><progress class="fatigue" max="100" value="${career.fatigue}"></progress></div></div>
       <div class="mini-stats"><span><b>${season.appearances}</b>Матчи</span><span><b>${season.goals}</b>Голы</span><span><b>${season.assists}</b>Ассисты</span></div></section>
       <section class="card panel wallet-mini"><div class="section-title"><h2>Личный счёт</h2>${tag(money(ensureEconomy(career).balance))}</div>${button('Моя жизнь','nav:life','secondary','')}</section>
       <section class="card compact-table">${headline('Таблица','Чемпионат','nav:trophy')}${standings(table,true)}</section>
     </aside></div>`, 'home', 'Карьера');
+}
+
+function lineupView(lineup, decision) {
+  const rows = [
+    {label:'Атака', slots:['far','striker','wing']},
+    {label:'Полузащита', slots:['support','pivot','mid']},
+    {label:'Оборона', slots:['leftback','cover','back','rightback']},
+    {label:'Вратарь', slots:['gk']},
+  ];
+  return `<div class="lineup-pitch">
+    ${rows.map(({label,slots}) => `<ul class="lineup-line" aria-label="${label}">${slots.map(slot => {
+      const person = lineup.find(player => player.slot === slot);
+      if (!person) return '';
+      const user = person.id === 'career-player';
+      const rival = person.id === decision.competitor?.id;
+      return `<li class="${user ? 'lineup-user' : rival ? 'lineup-rival' : ''}"><span class="shirt-number">${person.number}</span><strong>${safe(person.name)}</strong>${user || rival ? `<small>${user ? 'Ты' : 'Конкурент'}</small>` : ''}</li>`;
+    }).join('')}</ul>`).join('')}
+  </div>`;
 }
 
 function dressingRoom() {
@@ -283,19 +321,24 @@ function dressingRoom() {
   const own = club(match.controlledId || career.clubId);
   const opposite = club(match.homeId === own.id ? match.awayId : match.homeId);
   const objective = getTacticalObjective(career, match);
+  const outlook = getFixtureOutlook(career,match);
+  const lineup = getDressingLineup(career,match);
+  const active = career.activeMatch;
   return layout(`<button class="text-btn back-btn" data-action="nav:home">${icon('back',17)} К карьере</button>
     <div class="page-heading"><span class="kicker">${safe(fixtureTitle(match)).toUpperCase()}</span><h1>Раздевалка</h1></div>
     <section class="dressing-stage" style="--club-color:${own.color}"><div><span class="eyebrow"><i></i>${fixtureDate(match).toUpperCase()} · ${match.homeId === own.id ? 'ДОМА' : 'В ГОСТЯХ'}</span>
-    ${matchup(match.homeId,match.awayId,'—','hero-matchup')}
-    ${button(career.activeMatch ? 'Продолжить матч' : 'Выйти на поле','play','primary','play')}
-    ${!career.activeMatch && !career.tutorialCompleted ? button('Тренировка управления','practice','outline-light','') : ''}</div>
+    ${matchup(match.homeId,match.awayId,active ? active.homeScore+' : '+active.awayScore : '—','hero-matchup')}
+    <div class="hero-actions">${button(active ? 'Продолжить матч' : 'Выйти на поле','play','primary','play')}
+    ${!active && !career.tutorialCompleted ? button('Тренировка управления','practice','outline-light','') : ''}</div></div>
     <img src="${avatar(career.player.appearance)}" alt=""></section>
     <div class="dressing-grid"><section class="card panel"><div class="section-title"><h2>План на матч</h2>${tag(labelRole(decision.role))}</div>
     <div class="brief-callout"><span class="feature-icon">${icon('target')}</span><div><h3>${safe(objective?.title || 'Играй по позиции')}</h3><p>${safe(objective?.description || decision.reason)}</p></div></div>
-    <p>${safe(decision.reason)}</p>
+    <p>${safe(decision.reason)}</p>${decisionDetails(decision)}
     ${decision.minutesNote ? `<p class="coach-quote">${safe(decision.minutesNote)}</p>` : ''}
-    <div class="coach-meta"><span>${safe(own.formation)}</span><span>${safe(decision.competitor?.name || 'Состав уточняется')}</span>${decision.role === 'bench' && decision.entryMinute < 90 ? `<span>Выход около ${decision.entryMinute}′</span>` : ''}</div></section>
-    <section class="card panel"><h2>Соперник</h2><div class="club-option-title">${badge(opposite.id)}<strong>${safe(opposite.name)}</strong></div><p>${safe(opposite.style)} · ${safe(opposite.formation)}</p><p>Сила команды ${opposite.strength}/100.</p></section></div>
+    ${decision.scheduleNote ? `<p>${safe(decision.scheduleNote)}</p>` : ''}
+    <div class="dressing-opponent"><h3>Соперник</h3><div class="club-option-title">${badge(opposite.id)}<strong>${safe(opposite.name)}</strong></div><p>${safe(opposite.style)}</p><p>${safe(outlook?.meaning)}</p>${outlook?.form?.length ? `<div class="form-line" aria-label="Последние результаты соперника">${outlook.form.map(value => `<span class="form-dot form-${value}" title="${{W:'Победа',D:'Ничья',L:'Поражение'}[value]}">${{W:'В',D:'Н',L:'П'}[value]}</span>`).join('')}</div>` : ''}</div></section>
+    <section class="card panel dressing-lineup" style="--club-color:${own.color}"><div class="section-title"><h2>${active ? 'Состав на поле' : 'Стартовый состав'}</h2>${tag(lineup.length+' игроков')}</div>${lineupView(lineup,decision)}
+    ${decision.role === 'bench' && !active?.onPitch ? `<div class="bench-row"><img src="${avatar(career.player.appearance)}" alt=""><div><span>Запас · ${safe(userPos().name)}</span><strong>${safe(career.player.name)}</strong></div></div>` : ''}</section></div>
     ${equipmentPanel()}`, 'dressing','Раздевалка');
 }
 
@@ -332,8 +375,9 @@ function cupDates(cup) {
 function calendarPage() {
   const fixtures = getCareerCalendar(career);
   const next = getNextFixture(career);
+  const outlook = getFixtureOutlook(career,next);
   return layout(`<div class="page-heading"><span class="kicker">СЕЗОН ${seasonLabel()}</span><h1>Календарь</h1><p>Клубные матчи и вызовы в сборную в порядке игрового календаря.</p></div>
-    <section class="card panel timeline">${fixtures.map(fixture => `<div class="${next?.id === fixture.id ? 'next-fixture' : ''}">${calendarEntry(fixture)}</div>`).join('')}</section>
+    <section class="card panel timeline">${fixtures.map(fixture => `<div class="${next?.id === fixture.id ? 'next-fixture' : ''}">${calendarEntry(fixture)}${next?.id === fixture.id ? `<div class="calendar-brief"><p>${safe(outlook?.meaning)}</p>${button(career.activeMatch ? 'Продолжить матч' : 'В раздевалку',career.activeMatch ? 'play' : 'nav:dressing','secondary','play')}</div>` : ''}</div>`).join('')}</section>
     ${cupDates(career.competitions?.domestic)}${cupDates(career.competitions?.continental)}`, 'calendar','Календарь');
 }
 
@@ -391,7 +435,7 @@ function lifeItem(type, item) {
     action = quote.ok ? button(quote.price ? 'Купить' : 'Выбрать','buy:'+type+':'+item.id,'secondary','')
       : `<small class="life-unavailable">${safe(quote.reason)}</small>`;
   }
-  return `<article class="life-item"><div class="life-item-main">${sample}<div><h3>${safe(item.title)}</h3><p>${safe(item.description)}</p><span class="life-price">${type === 'boots' && item.owned ? 'В гардеробе' : money(quote.price)}${quote.weekly ? ' · '+money(quote.weekly)+'/нед.' : ''}</span>${weeks && !item.owned ? `<small class="life-cost-rate">≈ ${number(weeks)} нед. оклада</small>` : ''}</div></div>${action}</article>`;
+  return `<article class="life-item"><div class="life-item-main">${sample}<div><h3>${safe(item.title)}</h3><p>${safe(item.description)}</p><span class="life-price">${type === 'boots' && item.owned ? 'В гардеробе' : money(quote.price)}${quote.weekly ? ' · '+money(quote.weekly)+'/нед.' : ''}</span>${weeks && !item.owned ? `<small class="life-cost-rate">≈ ${number(weeks)} нед. оклада${quote.ok ? ' · после покупки '+money(quote.balanceAfter) : ''}</small>` : ''}</div></div>${action}</article>`;
 }
 
 function equipmentPanel() {
@@ -510,8 +554,13 @@ function offersPage() {
   const enabled = canRequestLoan(career);
   const closed = ensureEconomy(career).negotiations.filter(row => row.status === 'withdrawn' && row.expires >= career.currentDate);
   const terms = getContractTerms(career);
+  const recent = career.reports.filter(report => report.clubId === career.clubId && report.kind !== 'national').slice(-5);
+  const recentMinutes = recent.reduce((total,report) => total + report.minutes, 0);
+  const starts = recent.filter(report => report.started).length;
   return layout(`<div class="page-heading"><span class="kicker">РЫНОК КОНТРАКТОВ</span><h1>Предложения</h1><p>${safe(window.label)}. ${safe(window.reason || '')}</p></div>
-    <section class="offer-intro card panel"><div><h2>Текущий контракт</h2><p>«${club(terms.clubId).name}» · ${safe(terms.role)}</p>${contractTerms(terms)}</div>${enabled ? button('Запросить аренду','loan','secondary') : career.loanRequestedRound != null ? tag('Запрос отправлен') : ''}</section>
+    <section class="offer-intro card panel"><div><h2>Текущий контракт</h2><p>«${safe(club(terms.clubId).name)}» · ${safe(terms.role)}</p>${contractTerms(terms)}</div>
+    <div class="offer-playing-time"><span class="kicker">В ТЕКУЩЕМ КЛУБЕ</span>${recent.length ? `<strong>${recentMinutes} из ${recent.length * 90} мин.</strong><p>Последние матчи · ${starts} из ${recent.length} в старте</p>` : `<p>${roleOutlook(terms.role)}</p>`}
+    ${enabled ? button('Запросить аренду','loan','secondary') : career.loanRequestedRound != null ? tag('Запрос отправлен') : ''}</div></section>
     <div class="club-choices offer-choices">${offers.map((offer) => {
       const row = getNegotiation(career,offer.id);
       const effective = negotiatedOffer(career,offer);
@@ -523,7 +572,7 @@ function offersPage() {
           ? targetLevel > currentCompetitor.level ? 'Конкуренция сильнее, чем в твоём клубе.' : targetLevel < currentCompetitor.level ? 'Конкурент уступает нынешнему по уровню.' : 'Конкуренция примерно та же.'
           : '';
       return `<article class="card club-option"><div class="club-option-title">${badge(offer.clubId,'large')}<div><span class="kicker">${offerNames[offer.type]}</span><h2>${safe(club(offer.clubId).name)}</h2></div></div>
-      <p class="offer-reason">${safe(offer.reason)}</p><div class="club-details"><div><span>Игровая роль</span><strong>${safe(offer.role)}</strong></div><div><span>Конкурент</span><strong>${safe(offer.competitor?.name || 'Состав уточняется')}${offer.competitor?.level ? ' · '+offer.competitor.level : ''}</strong></div></div>
+      <p class="offer-reason">${safe(offer.reason)}</p><div class="club-details"><div><span>Игровая роль</span><strong>${safe(offer.role)}</strong><small>${roleOutlook(offer.role)}</small></div><div><span>Конкурент</span><strong>${safe(offer.competitor?.name || 'Состав уточняется')}${offer.competitor?.level ? ' · '+offer.competitor.level : ''}</strong></div></div>
       ${row ? `<p class="coach-quote">${safe(row.reason)}</p>` : ''}
       ${contractTerms(effective || {...offer,bonuses:offer.bonuses || contractBonuses(offer.wage)})}
       <p class="offer-compare">${difference ? 'К текущему окладу '+(difference>0?'+':'')+money(difference)+' в неделю. ' : 'Тот же оклад. '}${comparison}</p>
@@ -540,19 +589,20 @@ function reportPage() {
   const fixture = getFixture(career, r.fixtureId);
   const goalRows = fixture?.result?.goals || r.goalsLedger || r.goalEvents || [];
   const operations = Array.isArray(r.finance) ? r.finance : (r.finance?.operations || r.operations || []);
+  const {positive,improve} = getReportMoments(r);
   const displayDelta = value => (value > 0 ? '+' : '') + number(value);
   return layout(`<button class="text-btn back-btn" data-action="close-report">${icon('back',17)} К карьере</button>
     <div class="page-heading"><span class="kicker">СЕЗОН ${safe(getSeasonLabel({season:r.season,leagueId:r.leagueId || career.leagueId}))} · ${safe(r.competitionName || leagueName())}${r.stage ? ' · '+safe(r.stage) : ''}</span><h1>Отчёт о матче</h1></div>
-    <div class="card report-score">${matchup(r.homeId,r.awayId,r.homeScore+' : '+r.awayScore)}<span class="tag">${fixture?.result?.shootout ? 'Пенальти '+fixture.result.shootout.home+':'+fixture.result.shootout.away : 'МАТЧ ЗАВЕРШЁН'}</span></div>
+    <div class="card report-score">${matchup(r.homeId,r.awayId,r.homeScore+' : '+r.awayScore)}<span class="tag">${fixture?.result?.shootout ? 'Пенальти '+fixture.result.shootout.home+':'+fixture.result.shootout.away : 'МАТЧ ЗАВЕРШЁН'}</span><div class="report-quick">${getNextFixture(career) ? button('Следующий матч','nav:dressing') : ''}${button('К карьере','close-report','secondary','')}</div></div>
     <section class="card panel"><div class="section-title"><h2>${safe(career.player.name)}</h2>${tag(r.minutes ? 'Оценка '+number(r.rating) : 'Не выходил на поле','rating-tag')}</div>
     ${statStrip({appearances:r.minutes > 0 ? 1 : 0, minutes:r.minutes, goals:r.goals, assists:r.assists, rating:r.rating})}</section>
+    ${r.coachMessage || positive || improve ? `<section class="card panel report-review"><h2>Разбор тренера</h2><div class="report-moments">${reportHighlight(positive,'up')}${reportHighlight(improve,'down')}</div>${r.coachMessage ? `<p>${safe(r.coachMessage)}</p>` : ''}</section>` : ''}
     <section class="card panel"><h2>Решающие действия</h2>${descriptions.length ? `<div class="list">${descriptions.slice(0,7).map((item) => `<div class="list-row"><strong>${Math.floor(item.minute)}′</strong><span>${safe(item.text || item.label)}</span>${item.delta ? `<b class="${item.delta < 0 ? 'negative' : 'positive'}">${item.delta > 0 ? '+' : ''}${number(item.delta)}</b>` : ''}</div>`).join('')}</div>` : empty('В этом матче оценённых действий не было.')}</section>
     ${goalRows.length ? `<section class="card panel"><h2>Голы и передачи</h2><div class="list">${goalRows.map(goal => `<div class="list-row goal-row"><strong>${goal.minute}′</strong>${badge(goal.clubId,'small')}<span>${safe(goal.scorerName)}${goal.assistName ? ' · пас '+safe(goal.assistName) : ''}</span></div>`).join('')}</div></section>` : ''}
     ${r.objective ? `<section class="card panel"><div class="section-title"><h2>Задание тренера</h2>${tag(r.objective.completed ? 'Выполнено' : r.minutes ? 'Не выполнено' : 'Без игрового времени')}</div><p>${safe(r.objective.description || r.objective.title)} ${r.objective.progress != null ? ` · ${r.objective.progress}/${r.objective.target}` : ''}</p>
     ${r.effects ? `<div class="effect-list"><span>Форма <b>${displayDelta(r.effects.form)}</b></span><span>Доверие <b>${displayDelta(r.effects.coachTrust)}</b></span><span>Усталость <b>${displayDelta(r.effects.fatigue)}</b></span><span>Доход <b>${displayDelta(r.effects.wage)} кр.</b></span></div>` : ''}</section>` : ''}
-    ${r.coachMessage ? `<section class="card panel"><h2>Разбор тренера</h2><p>${safe(r.coachMessage)}</p></section>` : ''}
     ${operations.length ? `<section class="card panel"><h2>Операции по итогам матча</h2>${ledgerRows(operations)}</section>` : ''}
-    <div class="page-actions">${getNextFixture(career) ? button('Следующий матч','nav:dressing') : ''}${button('Продолжить карьеру','close-report','secondary','')}${button('Открыть ленту','nav:social','secondary','')}</div>`, 'report','Отчёт');
+    <div class="page-actions">${button('Открыть ленту','nav:social','secondary','')}</div>`, 'report','Отчёт');
 }
 
 function openMatch(match) {
@@ -670,7 +720,7 @@ function render() {
   if (compose) updateComposer(compose);
   if (screen === 'life') for (const canvas of app.querySelectorAll('[data-boot-sample]')) {
     const ctx = canvas.getContext('2d');
-    if (ctx) drawPlayerSprite(ctx,{x:45,y:33,r:25,heading:-.3,speed:5,elapsed:560,number:17,
+    if (ctx) drawPlayerSprite(ctx,{x:48,y:43,r:20,heading:-.3,speed:5,elapsed:560,number:17,
       kit:club(career.clubId).color,bootStyle:canvas.dataset.bootSample});
   }
 }

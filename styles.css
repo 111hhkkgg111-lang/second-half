@@ -477,3 +477,95 @@ button.timeline-fixture:hover,.next-fixture {background:#294637;border-radius:7p
 .boot-sample {width:64px;height:53px;object-fit:contain;flex:0 0 64px;border-radius:10px;background:#1f4636}
 .life-cost-rate,.offer-compare {display:block;margin-top:3px;color:var(--muted)}
 .offer-compare {font-size:.84rem!important}
+
+.fixture-hero {
+  display:grid;
+  grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+  gap:clamp(8px,2vw,24px);
+  align-items:center;
+  border:1px solid #547158;
+  background-image:linear-gradient(100deg,#15291f22,#142820 95%),linear-gradient(125deg,var(--club-color,#44634a),#12251d 74%);
+}
+.fixture-hero .hero-content {width:auto;padding:clamp(16px,3vw,34px)}
+.fixture-hero .hero-matchup {gap:clamp(6px,1.8vw,22px)}
+.fixture-hero .hero-matchup>div {width:clamp(72px,10vw,128px);font-size:clamp(.89rem,1.5vw,1.15rem)}
+.fixture-hero .hero-actions,.dressing-stage .hero-actions {flex-wrap:wrap}
+.fixture-hero .hero-actions .btn,.dressing-stage .hero-actions .primary,.club-contract .primary,.report-quick .btn {min-height:48px}
+.fixture-hero .hero-actions>span {font-size:.9rem}
+.fixture-brief {display:grid;gap:14px;padding:18px clamp(15px,3vw,34px) 18px 0}
+.fixture-brief>div {border-inline-start:2px solid #92b676;padding-inline-start:13px}
+.fixture-brief .kicker {color:#bce78f}
+.fixture-brief h2 {margin:3px 0;font-size:clamp(1.1rem,2.1vw,1.42rem);line-height:1.15}
+.fixture-brief p {color:#eff1e7;line-height:1.42;font-size:.94rem}
+.selection-details {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.selection-details>div {display:grid;align-content:start;gap:4px;padding:10px;border-radius:9px;background:#223b30}
+.selection-details span,.selection-details small,.bench-row span {color:var(--muted);font-size:.84rem}
+.selection-details strong {font-size:1.04rem;line-height:1.2}
+.coach-card>p {font-size:1rem}
+.coach-card .coach-meta {font-size:.88rem}
+.week-card .section-title {align-items:flex-start}
+.week-card .timeline-fixture {grid-template-columns:49px 23px minmax(0,1fr);align-items:start}
+.week-card .timeline-fixture>b {display:none}
+.calendar-brief {padding:8px 12px 12px;display:flex;align-items:center;gap:12px;justify-content:space-between}
+.calendar-brief .btn {flex-shrink:0}
+.club-picker>b {text-align:right;white-space:nowrap;color:#d9ebd0}
+.club-picker>b>small {font-weight:500;font-size:.73rem}
+.club-contract {display:flex;gap:8px 12px;align-items:flex-start;flex-wrap:wrap;padding:5px 0 14px}
+.club-contract .contract-terms {flex:1 1 270px;margin:0}
+.club-contract .btn {align-self:center}
+.offer-intro {justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.offer-playing-time {display:grid;align-content:start;gap:7px;min-width:min(100%,165px)}
+.offer-playing-time strong {font-size:1.28rem}
+.offer-playing-time .btn,.offer-playing-time .tag {justify-self:start}
+.offer-choices .club-details small {display:block;margin-top:3px;color:var(--muted);font-size:.84rem;line-height:1.35}
+.dressing-stage .hero-actions .outline-light {margin-inline-start:0}
+.dressing-grid {grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr)}
+.dressing-opponent {display:grid;gap:6px;border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
+.dressing-opponent h3 {margin:0;font-size:1rem}
+.lineup-pitch {
+  display:grid;gap:clamp(9px,1.6vw,18px);padding:13px 6px;border:1px solid #627e62;border-radius:13px;
+  background:linear-gradient(180deg,#244b36b5 49.8%,#abc99359 50%,#244b3690 50.3%),repeating-linear-gradient(180deg,#254a37 0 13%,#2c533c 13% 26%);
+}
+.lineup-line {display:flex;justify-content:center;align-items:flex-start;gap:clamp(3px,.75vw,10px);margin:0;padding:0;list-style:none}
+.lineup-line li {flex:0 1 24%;min-width:0;display:grid;justify-items:center;gap:4px;text-align:center;padding:2px}
+.lineup-line strong {font-size:clamp(.76rem,1.2vw,.91rem);line-height:1.16;color:#f8faef;text-wrap:pretty}
+.lineup-line small {font-size:.68rem;font-weight:750;color:#c9e6dd}
+.shirt-number {display:grid;place-items:center;min-width:27px;height:26px;padding-inline:4px;border:1px solid #81a393;border-radius:7px;background:#193729;background:color-mix(in srgb,var(--club-color) 45%,#102921);font-size:.76rem;font-weight:850;color:#f8fbed}
+.lineup-user .shirt-number {background:#d0f788;border-color:#e4ffb4;color:#213512}
+.lineup-user strong,.lineup-user small {color:#dcffa5}
+.lineup-rival .shirt-number {border-color:#ffd79e}
+.lineup-rival small {color:#ffe0a6}
+.bench-row {display:flex;align-items:center;gap:10px;margin-top:12px;padding:8px 10px;border:1px solid #5b7757;border-radius:9px}
+.bench-row img {width:40px;height:40px;object-fit:cover;border-radius:5px}
+.bench-row>div {display:grid;gap:3px;min-width:0}
+.report-quick {display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:13px}
+.report-moments {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:8px}
+.moment-tile {display:flex;align-items:flex-start;gap:10px;background:#223a31;border-left:3px solid #9acc63;border-radius:7px;padding:10px;margin-bottom:6px;text-align:left}
+.moment-tile.down {background:#40352e;border-color:#eca984}
+.moment-tile time {font-weight:900;font-size:1.12rem;white-space:nowrap;color:#cdecaf}
+.moment-tile.down time {color:#ffc4a5}
+.moment-tile span {color:#d5dfd1;font-size:.8rem}
+.moment-tile strong {display:block;margin-top:3px;font-size:.95rem;line-height:1.3}
+.report-review p {margin-top:10px}
+@media(min-width:851px) and (max-height:900px) {
+  .dressing-page {padding-top:18px}
+  .dressing-page .back-btn {margin-bottom:5px}
+  .dressing-page .page-heading {margin-bottom:15px}
+  .dressing-page .page-heading h1 {font-size:clamp(2.4rem,4.2vw,3.2rem)}
+  .dressing-stage {padding:16px 21px}
+  .dressing-stage>img {width:clamp(115px,13vw,144px)}
+  .dressing-stage .hero-matchup {margin:9px 0}
+  .dressing-stage .hero-matchup .club-badge {width:44px;height:48px}
+  .lineup-pitch {padding-block:10px;gap:12px}
+}
+@media(max-width:850px) {
+  .dressing-grid {grid-template-columns:1fr}
+}
+@media(max-width:610px) {
+  .fixture-hero {grid-template-columns:1fr;gap:0}
+  .fixture-brief {padding:0 15px 15px;gap:9px}
+  .fixture-brief>div {padding-inline-start:9px}
+  .calendar-brief {align-items:flex-start;flex-direction:column}
+  .club-picker>b {display:none}
+  .club-contract .btn {width:100%;justify-content:center}
+}

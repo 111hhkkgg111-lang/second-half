@@ -10,7 +10,7 @@ export class MatchAudio {
   toggle() {
     if (this.enabled) {
       this.enabled = false;
-      this.stands?.stop();
+      this.stands?.source.stop();
       this.stands = null;
       this.context.suspend().catch(() => {});
       return false;
@@ -61,13 +61,24 @@ export class MatchAudio {
     filter.frequency.value = 490;
     filter.Q.value = .43;
     volume.gain.setValueAtTime(AUDIBLE_FLOOR, start);
-    volume.gain.exponentialRampToValueAtTime(.034, start + .4);
+    volume.gain.exponentialRampToValueAtTime(.026, start + .4);
     source.connect(filter);
     filter.connect(volume);
     volume.connect(this.mixer);
     source.onended = () => { source.disconnect(); filter.disconnect(); volume.disconnect(); };
     source.start();
-    this.stands = source;
+    this.stands = { source, filter, volume, level: 0 };
+  }
+
+  crowd(energy) {
+    const stands = this.stands;
+    if (!stands || this.context.state !== 'running') return;
+    const level = Math.round(Math.max(0, Math.min(1, energy || 0)) * 8) / 8;
+    if (level === stands.level) return;
+    stands.level = level;
+    const now = this.context.currentTime;
+    stands.volume.gain.setTargetAtTime(.026 + level * .073, now, .24);
+    stands.filter.frequency.setTargetAtTime(490 + level * 240, now, .28);
   }
 
   envelope(start, duration, volume, attack) {
@@ -113,18 +124,29 @@ export class MatchAudio {
     switch (kind) {
       case 'kick':
       case 'pass':
+        this.tone(139, 73, .087, .19, { waveform: 'triangle' });
+        this.noise(1240, .68, .063, .13, { attack: .005 });
+        break;
       case 'through':
-        this.tone(140, 62, .105, .21, { waveform: 'triangle' });
-        this.noise(1240, .68, .067, .15, { attack: .005 });
+        this.tone(158, 66, .103, .23, { waveform: 'triangle' });
+        this.noise(1080, .74, .084, .18, { attack: .004 });
+        break;
+      case 'cross':
+        this.tone(138, 85, .10, .20, { waveform: 'triangle' });
+        this.noise(1550, .72, .12, .17, { attack: .007 });
         break;
       case 'shot':
-      case 'cross':
-        this.tone(166, 48, .135, .30, { waveform: 'triangle' });
-        this.noise(800, .52, .11, .26, { attack: .007 });
+        this.tone(176, 44, .153, .32, { waveform: 'triangle' });
+        this.noise(920, .50, .12, .29, { attack: .004 });
         break;
       case 'receive':
         this.tone(112, 63, .064, .14);
         this.noise(610, .65, .054, .095, { attack: .006 });
+        break;
+      case 'bad-touch':
+        this.tone(150, 88, .072, .16, { waveform: 'triangle' });
+        this.noise(720, .78, .092, .15, { attack: .005, offset: .31 });
+        this.tone(78, 55, .082, .10, { delay: .087 });
         break;
       case 'bounce':
         this.tone(95, 55, .058, .095);
@@ -150,11 +172,12 @@ export class MatchAudio {
         this.noise(615,.58,.23,.13,{delay:.11,attack:.07});
         break;
       case 'goal':
-        this.noise(515, .42, 1.7, .39, { attack: .22, offset: .01 });
-        this.noise(1940, .72, 1.35, .29, { delay: .16, attack: .16, offset: .33 });
+        this.noise(2150, .64, .19, .23, { attack: .006, offset: .23 });
+        this.noise(515, .42, 1.86, .39, { attack: .18, offset: .01 });
+        this.noise(1940, .72, 1.35, .29, { delay: .13, attack: .16, offset: .33 });
         this.tone(382, 301, .69, .063, { delay: .14, attack: .13, waveform: 'triangle' });
         this.tone(471, 365, .52, .056, { delay: .25, attack: .11, waveform: 'triangle' });
-        this.noise(1380, .53, .125, .21, { attack: .008, offset: .23 });
+        this.noise(1380, .53, .125, .16, { attack: .008, delay: .11, offset: .23 });
         break;
       case 'miss':
         this.noise(370, .58, .49, .14, { attack: .10, offset: .48 });
@@ -183,7 +206,7 @@ export class MatchAudio {
 
   dispose() {
     this.enabled = false;
-    this.stands?.stop();
+    this.stands?.source.stop();
     this.stands = null;
     this.context?.close().catch(() => {});
     this.context = null;

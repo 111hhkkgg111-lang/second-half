@@ -639,12 +639,82 @@ export function getNextWeek(career) {
   const decision = fixture ? getDecision(career, fixture) : null;
   return {
     fixture, fixtures, decision, objective: getTacticalObjective(career, fixture),
+    outlook: getFixtureOutlook(career, fixture),
     days: fixture ? daysBetween(career.currentDate, fixture.date) : 0,
-    coachMessage: career.preparation?.coachMessage || career.reports.at(-1)?.coachMessage || decision?.reason || '',
+    coachMessage: career.preparation?.coachMessage || '',
+  };
+}
+
+export function getFixtureOutlook(career, fixture) {
+  if (!fixture) return null;
+  const ownId = fixture.controlledId || career.clubId;
+  const opponentId = fixture.homeId === ownId ? fixture.awayId : fixture.homeId;
+  const table = fixtureKind(fixture) === 'league' ? getTable(career) : [];
+  const own = table.find(row => row.clubId === ownId);
+  const opponent = table.find(row => row.clubId === opponentId);
+  const final = /^(финал|final)$/i.test(fixture.stage || '');
+  let meaning;
+  switch (fixtureKind(fixture)) {
+    case 'cup':
+      meaning = final ? 'Финал. Победитель забирает кубок.' : 'Матч на вылет. Победа выводит в следующий раунд, поражение оставляет матчи чемпионата.';
+      break;
+    case 'continental':
+      meaning = final ? 'Финал. Победитель забирает континентальный трофей.' : 'Континентальный матч на вылет. Победа выводит в следующий раунд.';
+      break;
+    case 'national':
+      meaning = 'Матч за сборную. Минуты и результат пойдут в отдельную статистику.';
+      break;
+    default:
+      if (own?.played > 0 && opponent?.played > 0) {
+        const difference = own.points - opponent.points;
+        const places = [table.indexOf(own) + 1, table.indexOf(opponent) + 1];
+        const opponentName = getCareerClub(opponentId).name;
+        meaning = difference >= -2 && difference < 0
+          ? `Победа позволит обойти «${opponentName}» по очкам. Сейчас соперник на ${places[1]}-м месте.`
+          : difference === 0 ? `У вас с «${opponentName}» поровну очков. Победа создаст отрыв.`
+            : difference > 0 && difference < 3
+              ? `«${opponentName}» отстаёт на ${difference} ${difference === 1 ? 'очко' : 'очка'}. Победа увеличит отрыв.`
+              : `Вы на ${places[0]}-м месте, «${opponentName}» — на ${places[1]}-м.`;
+      } else {
+        meaning = 'Первые очки сезона. Удачный матч поможет закрепиться в составе.';
+      }
+  }
+  return { meaning, opponentId, form: opponent?.form || [] };
+}
+
+function getRivalForm(career, club, competitor, fixture) {
+  const recent = career.reports.filter(report => report.clubId === club.id
+    && report.kind !== 'national' && (!fixture?.date || !report.date || report.date < fixture.date)).slice(-4);
+  const appearances = recent.map(report => {
+    const minutes = report.started ? 0 : 90 - clamp(report.minutes || 0, 0, 90);
+    const result = getFixture(career, report.fixtureId)?.result;
+    const ownHome = report.homeId === club.id;
+    const difference = ownHome ? report.homeScore - report.awayScore : report.awayScore - report.homeScore;
+    const contributions = competitor ? (result?.goals || []).reduce((total, goal) =>
+      total + Number(goal.scorerId === competitor.id) + Number(goal.assistId === competitor.id), 0) : 0;
+    return {
+      date: report.date, minutes, contributions,
+      signal: clamp(difference, -1, 1) * (minutes / 90) + contributions * 1.65,
+    };
+  });
+  const weight = appearances.length * (appearances.length + 1) / 2;
+  const form = weight ? clamp(appearances.reduce((sum, match, index) =>
+    sum + match.signal * (index + 1), 0) / weight, -1.5, 3.5) : 0;
+  const workload = appearances.reduce((sum, game) => {
+    const days = daysBetween(game.date, fixture?.date);
+    return days <= 4 ? sum + game.minutes * (days <= 3 ? 1 : .65) : sum;
+  }, 0);
+  return {
+    form, workload,
+    matches: appearances.length,
+    minutes: appearances.reduce((sum, game) => sum + game.minutes, 0),
+    contributions: appearances.reduce((sum, game) => sum + game.contributions, 0),
+    lastMinutes: appearances.at(-1)?.minutes || 0,
   };
 }
 
 export function getDecision(career, fixture = getNextFixture(career)) {
+  if (career.activeMatch && career.activeMatch.fixtureId === fixture?.id) return career.activeMatch.selection;
   const kind = fixtureKind(fixture);
   if (kind === 'national') return getNationalSelection(career, fixture);
   const club = getCareerClub(fixture?.controlledId || career.clubId);
@@ -662,8 +732,12 @@ export function getDecision(career, fixture = getNextFixture(career)) {
   const guaranteedDebutSub = recent.length === 0 && club.id === 'mayak' && kind === 'league';
   const prior = career.reports.findLast((report) => report.clubId === club.id);
   const crowded = prior && daysBetween(prior.date, fixture?.date) < 5;
-  const opponentLoad = crowded ? 90 - prior.minutes : 0;
+  const rival = getRivalForm(career, club, competitor, fixture);
+  const opponentLoad = rival.workload;
   const rotation = kind === 'cup' ? 4 + opponentLoad * 0.065 : opponentLoad * 0.04;
+  const congestion = getCareerCalendar(career).find(game => !game.result && game.id !== fixture?.id
+    && game.date > fixture?.date && daysBetween(fixture?.date, game.date) <= 4);
+  const shortTurnaround = congestion ? (career.fatigue > 35 ? -2.3 : opponentLoad >= 50 ? 1.2 : 0) : 0;
   const priorAssist = recent.at(-1)?.assists > 0 || recent.at(-1)?.goals > 0;
   const lastAppearance = recent.at(-1);
   const repeatedLosses = (lastAppearance?.stats?.losses || 0) >= 3;
@@ -672,8 +746,8 @@ export function getDecision(career, fixture = getNextFixture(career)) {
   const agreedRole = career.preparation?.id === 'coach-talk' && career.preparation.fixtureId === fixture?.id;
   const fresh = career.fatigue < 45;
   const unavailable = career.fatigue >= 78;
-  const threshold = (competitor?.level ?? club.strength) - 1;
-  const starter = fresh && !guaranteedDebutSub && (roleScore + fit + rotation + Number(agreedRole) >= threshold || recent.length === 0 && club.id === 'temp');
+  const threshold = (competitor?.level ?? club.strength) - 1 + rival.form;
+  const starter = fresh && !guaranteedDebutSub && (roleScore + fit + rotation + shortTurnaround + Number(agreedRole) >= threshold || recent.length === 0 && club.id === 'temp');
   let reason;
   if (unavailable) {
     reason = `Накопилась усталость (${Math.round(career.fatigue)}%). Проведёшь матч в запасе, чтобы восстановиться к следующему туру.`;
@@ -690,19 +764,21 @@ export function getDecision(career, fixture = getNextFixture(career)) {
   } else if (starter && recent.length && average >= 6.5) {
     reason = `В последних матчах за клуб твоя средняя оценка ${average.toFixed(1).replace('.', ',')}. Ты заслужил место в основе.`;
   } else if (starter && fit) {
-    reason = `Сыграем в два нападающих по схеме ${club.formation}. Твои рывки пригодятся с первых минут.`;
+    reason = 'Штаб ценит твои рывки в нападении. Выходи с первых минут и ищи передачу за спины защитникам.';
   } else if (starter && competitor) {
-    reason = `Форма и свежесть дают тебе преимущество в конкуренции с игроком ${competitor.name}. Начинаешь в основе.`;
+    reason = `Ты лучше готов к матчу и начнёшь в основе. ${competitor.name} будет ждать своего шанса.`;
   } else if (starter) {
-    reason = `Текущая форма позволяет выпустить тебя с первых минут в схеме ${club.formation}.`;
+    reason = 'Текущая форма позволяет выпустить тебя с первых минут.';
   } else if (kind === 'cup' && crowded && opponentLoad >= 50) {
     reason = `${competitor?.name || 'Основной игрок'} устал после чемпионата. Начнёт в основе, а тебя планирую выпустить раньше обычного.`;
   } else if (priorAssist) {
     reason = 'В прошлом матче ты повлиял на счёт. Пока начнёшь в запасе, но получишь больше времени раньше.';
+  } else if (competitor && rival.form >= 1.1 && rival.contributions) {
+    reason = `${competitor.name} участвует в голах команды и сохраняет место в старте. Твои минуты — шанс изменить выбор к следующему туру.`;
   } else if (!competitor) {
     reason = `Сегодня начнёшь в запасе. Для места в старте подними форму и заслужи доверие тренера.`;
   } else {
-    reason = `В схеме ${club.formation} на твоей позиции начнёт ${competitor.name}. Выход со скамейки даст шанс повлиять на концовку.`;
+    reason = `На твоей позиции начнёт ${competitor.name}. Выход со скамейки даст шанс повлиять на концовку.`;
   }
   let entryMinute = career.form >= 68 ? 62 : 70;
   const extraMinutes = repeatedLosses ? -5 : effectiveCameo ? 10 : priorAssist ? 7 : 0;
@@ -713,8 +789,9 @@ export function getDecision(career, fixture = getNextFixture(career)) {
   if (career.fatigue >= 55) entryMinute = 78;
   if (unavailable) entryMinute = 90;
   if (starter) entryMinute = 0;
-  return { role: starter ? 'starter' : 'bench', entryMinute, reason, competitor,
-    formation: club.formation, competitorMinutes: opponentLoad,
+  return { role: starter ? 'starter' : 'bench', entryMinute, reason, competitor, rival,
+    formation: club.formation, competitorMinutes: rival.lastMinutes,
+    scheduleNote: congestion ? `Через ${daysBetween(fixture.date, congestion.date)} дн. — ${congestion.competitionName || getLeague(career).name}. Штаб учитывает, кто успеет восстановиться.` : '',
     minutesNote: !starter && fresh && extraMinutes > 0 && !guaranteedDebutSub
       ? `Ориентир — ${90-entryMinute} мин. Удачный прошлый матч добавил к плану ${extraMinutes} мин.` : '',
   };
@@ -746,10 +823,7 @@ export function getTacticalObjective(career, fixture = getNextFixture(career)) {
     : 'Сделай две точные передачи через центр или перехвати мяч.', metric: 'midfieldPlay', target: 2 };
 }
 
-export function startMatch(career) {
-  if (career.activeMatch) return career.activeMatch;
-  const fixture = getNextFixture(career);
-  if (!fixture || fixture.result) return null;
+function buildMatch(career, fixture) {
   const table = getTable(career);
   const [home, away] = [fixture.homeId, fixture.awayId].map((clubId) => {
     const club = getCareerClub(clubId);
@@ -769,6 +843,21 @@ export function startMatch(career) {
   });
   match.competition = matchCompetition(career, fixture);
   match.objective = getTacticalObjective(career, fixture);
+  return match;
+}
+
+export function getDressingLineup(career, fixture = getNextFixture(career)) {
+  if (!fixture) return [];
+  const active = career.activeMatch;
+  const match = active?.fixtureId === fixture.id ? active : buildMatch(career, fixture);
+  return match.players.filter(player => player.side === match.ownSide);
+}
+
+export function startMatch(career) {
+  if (career.activeMatch) return career.activeMatch;
+  const fixture = getNextFixture(career);
+  if (!fixture || fixture.result) return null;
+  const match = buildMatch(career, fixture);
   career.activeMatch = match;
   saveCareer(career);
   return match;
@@ -852,17 +941,46 @@ function objectiveOutcome(objective, stats) {
   return { ...objective, progress, completed: progress >= objective.target };
 }
 
+function actionWeight(action) {
+  if (Number.isFinite(action.delta)) return action.delta;
+  const text = action.text || '';
+  if (action.type === 'loss' || /слишком рано|оставил сопернику|потерял/i.test(text)) return -.25;
+  if (/голевой|завершил атаку/i.test(text)) return .7;
+  if (action.type === 'recovery' || /перехват|отбор|накрыл/i.test(text)) return .35;
+  if (/на удар|опасную зону/i.test(text)) return .2;
+  return action.type === 'action' ? .1 : 0;
+}
+
+export function getReportMoments(report) {
+  const actions = (report?.actions || []).filter(action => Number.isFinite(action.minute) && action.text);
+  return {
+    positive: actions.filter(action => actionWeight(action) > 0).sort((a, b) => actionWeight(b) - actionWeight(a))[0],
+    improve: actions.filter(action => actionWeight(action) < 0).sort((a, b) => actionWeight(a) - actionWeight(b))[0],
+  };
+}
+
 function coachFeedback(report, goals, discussed) {
   const staff = report.kind === 'national' ? 'Штаб сборной' : 'Тренер';
+  if (!report.minutes) return `${staff}: «В этот раз ты не вышел. На решение повлияли состав и готовность к матчу».`;
   const decisivePass = goals.find(({ assistId }) => assistId === PLAYER_ID);
   const ownGoal = goals.find(({ scorerId }) => scorerId === PLAYER_ID);
-  if (decisivePass) return `${staff}: «На ${decisivePass.minute}-й минуте твоя передача стала голевой. ${decisivePass.scorerName} завершил атаку. Такой эпизод я учту при выборе состава».`;
-  if (ownGoal) return `${staff}: «Ты забил на ${ownGoal.minute}-й минуте. Продолжай делать то, что помогло найти момент».`;
-  if (!report.minutes) return `${staff}: «В этот раз ты не вышел. На решение повлияли состав и готовность к матчу».`;
-  if (report.stats.interceptions || report.stats.tackles) return `${staff}: «Ты сорвал атаки соперника. ${report.stats.interceptions || 0} перехватов, ${report.stats.tackles || 0} отборов. Такая работа нужна команде».`;
-  if (report.objective?.completed) return `${staff}: «План выполнен. ${discussed ? 'Помнишь наш разговор перед игрой? Такой подход помогает закрепиться в составе' : 'Повтори эту работу в следующих матчах'}».`;
-  if (report.stats.losses) return `${staff}: «После твоих потерь нам пришлось возвращаться в оборону. Посмотри, кто страхует передачу до следующего касания».`;
-  return `${staff}: «Сегодня не получилось выполнить задачу. На следующей подготовке разберём, где можно было открыться раньше».`;
+  const { positive, improve } = getReportMoments(report);
+  const opening = decisivePass
+    ? `На ${decisivePass.minute}-й минуте ${decisivePass.scorerName} забил с твоей передачи.`
+    : ownGoal ? `Ты забил на ${ownGoal.minute}-й минуте.`
+    : positive ? `Разберём удачное действие на ${positive.minute}-й минуте. ${positive.text}`
+    : report.objective?.completed ? 'Задание выполнено.'
+    : 'В этот раз задачу выполнить не удалось.';
+  const next = improve
+    ? `Отдельно вернёмся к ${improve.minute}-й минуте. ${improve.text} ${improve.type === 'loss'
+      ? 'Проверь, кто страхует передачу до следующего касания.'
+      : /слишком рано|офсайд/i.test(improve.text)
+        ? 'Сверься с линией защитников перед рывком.'
+        : 'При потере партнёра первым делом закрой игрока перед штрафной.'}`
+    : report.objective?.completed
+      ? discussed ? 'Продолжай работать над тем, что обсудили перед матчем.' : 'Это выступление учту при выборе состава.'
+      : positive ? 'На следующей игре свяжи это с заданием на матч.' : 'Перед следующим матчем разберём, где можно было открыться раньше.';
+  return `${staff}: «${opening} ${next}»`;
 }
 
 export function finishMatch(career, match = career.activeMatch) {
@@ -931,7 +1049,7 @@ export function finishMatch(career, match = career.activeMatch) {
     career.form = clamp(career.form + (report.rating - 6.05) * 4.2 + report.goals * 0.8 + report.assists * 0.6, 32, 93);
     if (kind !== 'national') {
       const trust = (report.rating - 6.15) * 1.4 + (report.objective?.completed ? 3 + Number(discussed) : minutes >= 45 ? -1 : 0)
-        + report.goals * 1.5 + report.assists * 2;
+        + report.goals * 1.5 + report.assists * 2 - Math.max(0, (report.stats.losses || 0) - 2) * 0.6;
       career.coachTrust = clamp(career.coachTrust + Math.round(trust), 0, 100);
     }
     const growth = (minutes / 90) * clamp(report.rating - 3.5, 0, 6.5) * 0.08;
