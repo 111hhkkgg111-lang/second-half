@@ -77,7 +77,10 @@ function approachCamera(camera, match, user, dt, frozen, target = null, controls
     const goalDirection = match.episode?.defending ? -match.attackDir : match.attackDir;
     const goalX = goalDirection > 0 ? W : 0;
     const nearGoal = Math.abs(ball.x - goalX) < 25 && Math.abs(ball.y - H / 2) < 29;
-    if (nearGoal) points.push({x:goalX + 4 * goalDirection, y:H / 2});
+    if (nearGoal) {
+      const behindGoal = goalX + 4 * goalDirection;
+      points.push({x:behindGoal, y:H / 2 - 5.2}, {x:behindGoal, y:H / 2 + 4.2});
+    }
     const left = Math.min(...points.map(p => p.x));
     const right = Math.max(...points.map(p => p.x));
     const top = Math.min(...points.map(p => p.y));
