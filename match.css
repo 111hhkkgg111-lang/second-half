@@ -1,9 +1,9 @@
 .match-view {
-  --match-ink: #edf5e6;
-  --match-muted: #b6c4b8;
-  --match-lime: #d9ff76;
-  --match-panel: #10251eea;
-  --match-outline: #91aa9363;
+  --match-ink: #f1f8fa;
+  --match-muted: #bacfd8;
+  --match-lime: #d5ff78;
+  --match-panel: #111f2cf2;
+  --match-outline: #9ebdc17a;
   --hud-top: max(10px, env(safe-area-inset-top));
   --hud-left: max(13px, env(safe-area-inset-left));
   --hud-right: max(13px, env(safe-area-inset-right));
@@ -14,7 +14,7 @@
   overflow: hidden;
   z-index: 20;
   isolation: isolate;
-  background: #10271d;
+  background: #101b26;
   color: var(--match-ink);
   overscroll-behavior: none;
   touch-action: none;
@@ -509,3 +509,32 @@
 .match-stick[data-sprinting=true] {border-color:#d9ff76;box-shadow:0 0 0 4px #d9ff763e,0 6px 21px #08271eaa}
 .match-replay {position:absolute;z-index:5;top:max(83px, calc(env(safe-area-inset-top) + 77px));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:7px 8px 7px 13px;border:1px solid #abc8a47f;border-radius:10px;background:#102b20eb;color:#e5f7d8;font-size:.83rem;font-weight:800;pointer-events:auto}
 .match-replay .match-quiet {min-height:36px}
+
+.match-scoreboard { background:#132a3b; border-color:#adc6d1a0; border-radius:5px 5px 12px 12px }
+.match-team { color:#eff7ff; letter-spacing:.07em }
+.match-team i { height:14px; width:5px; outline:1px solid #b5c4bb73 }
+.match-score { box-shadow:inset 0 -3px #a5cc58; min-width:59px }
+.match-clock { background:#24445a; border-color:#a4c9cf55; color:#edfbff }
+.match-pill,.match-player-readout { background:#101e2ee8; border-left:2px solid #8cb6bf; color:#f4fcfe }
+.match-stick {
+  border-color:#a3c6d0af;
+  background:radial-gradient(circle,#122637bc 0 28%,#111f3257 29%,#102e439b 91%);
+  box-shadow:0 6px 19px #0b1e30a1,inset 0 0 17px #82b3c224;
+}
+.match-stick-knob { border-color:#e4ffffab; background:radial-gradient(at 36% 29%,#e8f8ffdd,#8fbec0a3 43%,#426d88d3) }
+.match-control {
+  border-color:#b4d2d2ba;
+  background:linear-gradient(#233e52ed,#122838f2) padding-box,conic-gradient(#d7ff82 var(--charge),#8db4c37a var(--charge)) border-box;
+}
+.match-pass { background:#d5ff78; color:#172a23; border-color:#f0ffc5 }
+.match-through { color:#d0f3fd; border-color:#ceecf2 }
+.match-control[data-engaged=true] {
+  background:linear-gradient(#22495d,#132f41) padding-box,conic-gradient(var(--match-lime) var(--charge),#6ea1ba var(--charge)) border-box;
+}
+.match-field-flash[data-kind=yellow] { background:#ffcf59; color:#22202a; border-color:#fff0a6 }
+.match-field-flash[data-kind=red] { background:#8f2837; color:#fff4f2; border-color:#f2bcc2 }
+.match-field-flash[data-kind=penalty] { color:#ffecc7; border-color:#f4cc8799 }
+.match-replay,.match-modal,.match-panel { background:#142734f6 }
+@media (orientation: portrait) and (max-width: 640px) {
+  .match-score { min-width:49px }
+}

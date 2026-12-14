@@ -2,20 +2,22 @@ import {
   W, H, ACTIVE_ID, tickMatch, requestPass, drivePlayer, kickAction, getKickTarget, pressPlayer, containPlayer, tacklePlayer,
   skipMatchInterval, choosePracticeStep, resetPracticeStep,
 } from './match.js';
-import { drawPlayerSprite, drawBallSprite, drawGoalArt, drawSupporterEnd } from './match-art.js';
+import { drawPlayerSprite, drawBallSprite, drawGoalArt, drawStadiumPerimeter, drawSupporterEnd } from './match-art.js';
 import { MatchAudio } from './match-audio.js';
 
-const FIELD_TILT = 0.84;
+const FIELD_TILT = 0.81;
 const STADIUM_MARGIN = 18;
 const COLORS = {
   lime: '#d9ff76',
-  stripe: '#2a714f',
-  stripeDark: '#246646',
-  white: '#ebfbde',
+  stripe: '#2d785b',
+  stripeDark: '#296d53',
+  white: '#e5f7ea',
 };
 const MATCH_EVENTS = {
   goal: 'ГОЛ', save: 'ПОЙМАН', parry: 'ОТРАЖЁН', tackle: 'ОТБОР', miss: 'МИМО',
   offside: 'ВНЕ ИГРЫ', post: 'КАРКАС', out: 'АУТ', corner: 'УГЛОВОЙ', 'bad-touch': 'МЯЧ ОТСКОЧИЛ',
+  throw: 'ВБРАСЫВАНИЕ', 'goal-kick': 'УДАР ОТ ВОРОТ', foul: 'НАРУШЕНИЕ', penalty: 'ПЕНАЛЬТИ',
+  yellow: 'ЖЁЛТАЯ КАРТОЧКА', red: 'УДАЛЕНИЕ',
 };
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const pos = (p) => Math.min(90, Math.floor(p || 0));
@@ -33,12 +35,12 @@ function turfTexture() {
   const ctx = tile.getContext('2d');
   if (!ctx) return tile;
   let seed = 43;
-  for (let index = 0; index < 6300; index++) {
+  for (let index = 0; index < 4750; index++) {
     seed = (seed * 16807) % 2147483647;
     const px = seed % 192;
     seed = (seed * 16807) % 2147483647;
     const py = seed % 192;
-    ctx.fillStyle = index % 2 ? 'rgba(230,255,194,.10)' : 'rgba(7,25,19,.17)';
+    ctx.fillStyle = index % 2 ? 'rgba(224,251,204,.075)' : 'rgba(7,25,19,.13)';
     ctx.fillRect(px, py, index % 4 ? 1 : 2, 1);
   }
   return tile;
@@ -89,7 +91,7 @@ function approachCamera(camera, match, user, dt, frozen, target = null, controls
     const lowerHud = camera.height > 450 ? 100 : 65;
     const bottomSpace = Math.min(camera.height * .32, lowerHud + (controls.buttonsY || 0) + 35);
     const topSpace = Math.min(87, camera.height * .19);
-    const fitWidth = Math.max(compact ? 35 : 46, (right - left) / .77);
+    const fitWidth = Math.max(compact ? 34 : 43, (right - left) / .77);
     const fitHeight = Math.max(34, (bottom - top) / (1 - (bottomSpace + topSpace) / camera.height));
     scale = Math.max(restScale, Math.min(camera.width / fitWidth, camera.height / (fitHeight * FIELD_TILT)));
     const yScale = scale * FIELD_TILT;
@@ -99,7 +101,12 @@ function approachCamera(camera, match, user, dt, frozen, target = null, controls
       right - halfWidth * .78, left + halfWidth * .78);
     y = (top + bottom) / 2 + (bottomSpace - topSpace) / (2 * yScale);
     x = clamp(x, Math.min(W / 2, halfWidth - 12), Math.max(W / 2, W + 12 - halfWidth));
-    y = clamp(y, Math.min(H / 2, halfHeight - 9), Math.max(H / 2, H + 15 - halfHeight));
+    const userScreenX = (user.x - x) * scale + camera.width / 2;
+    const userScreenY = (user.y - y) * yScale + camera.height / 2;
+    const nearControls = userScreenX < Math.min(196, camera.width * .32) ||
+      userScreenX > camera.width - Math.min(205 + (controls.buttonsX || 0), camera.width * .35);
+    if (nearControls) y += Math.max(0, userScreenY - (camera.height - bottomSpace - 26)) / yScale;
+    y = clamp(y, Math.min(H / 2, halfHeight - 9), Math.max(H / 2, H + 17 - halfHeight));
   }
   const rate = camera.scale ? 1 - Math.exp(-dt * (match.phase === 'live' ? 5.2 : 3.8)) : 1;
   camera.x += (x - camera.x) * rate;
@@ -128,6 +135,14 @@ function drawField(ctx, texture) {
   ctx.fillStyle = texture || 'transparent';
   ctx.fillRect(0, 0, W / .095, H / .095);
   ctx.restore();
+
+  const lights = ctx.createLinearGradient(0, 0, 0, H);
+  lights.addColorStop(0, '#a3dedb22');
+  lights.addColorStop(.24, '#c6f4ce14');
+  lights.addColorStop(.66, '#12324400');
+  lights.addColorStop(1, '#132c461f');
+  ctx.fillStyle = lights;
+  ctx.fillRect(0, 0, W, H);
 
   ctx.strokeStyle = COLORS.white;
   ctx.globalAlpha = .68;
@@ -165,7 +180,7 @@ function drawField(ctx, texture) {
   ctx.globalAlpha = 1;
 }
 
-function stadiumSurface() {
+function stadiumSurface(teams) {
   const field = document.createElement('canvas');
   const precision = 15;
   const margin = STADIUM_MARGIN;
@@ -173,13 +188,11 @@ function stadiumSurface() {
   field.height = (H + margin * 2) * precision;
   const ctx = field.getContext('2d', {alpha:false});
   if (!ctx) return field;
-  ctx.fillStyle = '#0c211a';
+  ctx.fillStyle = '#101b26';
   ctx.fillRect(0, 0, field.width, field.height);
   ctx.setTransform(precision, 0, 0, precision, margin * precision, margin * precision);
   drawField(ctx, ctx.createPattern(turfTexture(), 'repeat'));
-  for (const [x, direction] of [[0, -1], [W, 1]]) {
-    drawSupporterEnd(ctx, {x:x + direction * 8.5, y:H/2-15, width:30, direction});
-  }
+  drawStadiumPerimeter(ctx, {width:W, height:H, homeKit:teams.homeShirt, awayKit:teams.awayShirt, venue:teams.venue});
   return field;
 }
 
@@ -212,7 +225,7 @@ function drawAthlete(ctx, camera, p, user, elapsed, shirt, controlled, windingUp
 }
 
 function playerRadius(camera, controlled) {
-  return clamp(camera.scale * (controlled ? 1.18 : 1.02), 5.5, controlled ? 23 : 21);
+  return clamp(camera.scale * (controlled ? 1.21 : 1.06), 5.5, controlled ? 24 : 22);
 }
 
 function drawControlMarker(ctx, camera, active) {
@@ -362,7 +375,7 @@ function paint(ctx, stadium, camera, state, teams, user, aim, elapsed, flash) {
   const { width, height, scale, dpr } = camera;
   if (!width || !height || !scale) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#0c211a';
+  ctx.fillStyle = '#101b26';
   ctx.fillRect(0, 0, width, height);
   const [originX, originY] = fieldToScreen(camera, 0, 0);
   ctx.save();
@@ -374,7 +387,8 @@ function paint(ctx, stadium, camera, state, teams, user, aim, elapsed, flash) {
     const [screenX, screenY] = fieldToScreen(camera, x, H / 2);
     if (screenX < -9 * scale || screenX > width + 9 * scale || screenY < -7 * scale || screenY > height + 7 * scale) continue;
     const net = state.ball?.net?.from === x ? state.ball.net : null;
-    if (net) drawSupporterEnd(ctx, {x:x + direction * 8.5, y:H/2-15, width:30, direction, elapsed,energy:1});
+    if (net) drawSupporterEnd(ctx, {x:x + direction * 8.5, y:H/2-15, width:30, direction, elapsed,energy:1,
+      color:x === 0 ? teams.homeShirt : teams.awayShirt,venue:teams.venue});
     drawGoalArt(ctx, {x,y:H/2-3.66,depth:2.45,width:7.32,direction,impact:net});
   }
   ctx.restore();
@@ -555,6 +569,7 @@ function flags(match) {
     own: owner?.id === ACTIVE_ID,
     teammate: Boolean(owner && owner.id !== ACTIVE_ID && owner.side === match.ownSide),
     opponent: Boolean(owner && owner.side !== match.ownSide),
+    setPiece: match.episode?.setPiece?.kind ?? null,
     incoming: incoming ? flight : null,
   };
 }
@@ -610,6 +625,9 @@ function updateStats(stats, match) {
     ['Отборы', match.stats.tackles],
     ['Перехваты', match.stats.interceptions],
   ];
+  if (match.stats.fouls) lines.push(['Нарушения',match.stats.fouls]);
+  if (match.stats.yellowCards) lines.push(['Жёлтые карточки',match.stats.yellowCards]);
+  if (match.stats.redCards) lines.push(['Удаления',match.stats.redCards]);
   stats.replaceChildren(...lines.flatMap(([label, count]) => {
     const name = document.createElement('dt');
     const value = document.createElement('dd');
@@ -626,12 +644,12 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   const awayClub = (ownIsHome ? clubs?.opp : clubs?.own) || match.away;
   const homeShirt = mainColor(homeClub, '#6dba42');
   const awayShirt = safeColor(awayClub?.awayColor, '#f3edc6');
-  const teams = { homeShirt, awayShirt };
+  const teams = {homeShirt, awayShirt, venue:(homeClub?.strength ?? 65) >= 66 ? 'arena' : 'local'};
   const lookup = (name) => element(root, '[data-match="' + name + '"]');
   const view = element(root, '.match-view');
   const canvas = lookup('canvas');
   const ctx = canvas.getContext('2d', {alpha:false});
-  const stadium = ctx && stadiumSurface();
+  const stadium = ctx && stadiumSurface(teams);
   const audio = new MatchAudio();
   const camera = { x: W / 2, y: H / 2, scale: 0, width: 0, height: 0, dpr: 1 };
   const prefs = preferences();
@@ -792,7 +810,8 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     const status = practice ? 'Тренировка' : match.phase === 'fulltime' ? 'Матч завершён' :
       match.phase === 'halftime' ? 'Перерыв' : match.phase === 'live' ?
         (state.own ? 'Мяч у вас' : state.incoming ? 'Пас к вам' : 'Вы на поле') :
-        match.onPitch ? 'Идёт матч' : 'Вы в запасе';
+        match.onPitch ? 'Идёт матч' : match.sentOff != null ? 'Вы удалены' :
+          match.selection.role === 'unavailable' ? 'Вы вне заявки' : 'Вы в запасе';
     const alert = flash && ts - flash.at < 1250 ? MATCH_EVENTS[flash.kind] || '' : '';
     const clock = practice ? '' : pos(match.minute) + '′';
     const rating = Number(match.rating || 6).toFixed(1);
@@ -801,7 +820,8 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     const hasEvent = Boolean(match.episode?.notice || entryHint);
     const stamina = Math.round(match.stamina ?? 100);
     const episode = match.episode?.notice || (entryHint ? 'Откройся за спину крайнему защитнику' : '');
-    const token = [status, score, clock, rating, active, match.phase, alert, match.attackDir, currentAction, canKick, state.opponent,
+    const canDefend = state.opponent && !state.setPiece;
+    const token = [status, score, clock, rating, active, match.phase, alert, match.attackDir, currentAction, canKick, canDefend,
       hasEvent, episode, stamina, practice?.step, practice?.stageComplete, practice?.completed, practice?.feedback].join('\0');
     if (token === previousVisuals) return;
     previousVisuals = token;
@@ -825,11 +845,13 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     updatePassIcon(currentAction);
     controlButtons.sprint.hidden = prefs.autosprint;
     controlButtons.through.hidden = !canKick;
-    controlButtons.contain.hidden = !state.opponent;
+    controlButtons.contain.hidden = !canDefend;
     controlButtons.shot.hidden = !canKick;
     controlButtons.cross.hidden = !state.own;
-    controlButtons.press.hidden = !state.opponent;
-    controlButtons.pass.disabled = !(canKick || state.teammate || state.opponent);
+    controlButtons.press.hidden = !canDefend;
+    const canUsePrimary = canKick || state.teammate || canDefend;
+    controlButtons.pass.disabled = !canUsePrimary;
+    controlButtons.pass.hidden = !canUsePrimary;
     ui['intermission'].hidden = Boolean(practice) || match.phase === 'live';
     if (!ui['intermission'].hidden) {
       const isFinished = match.phase === 'fulltime';
@@ -838,7 +860,8 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
       setText(ui['intermission-title'], isFinished ? (match.quick ? 'Матч завершён' : 'Отчёт о матче') : isHalf ? 'Команды меняются сторонами' :
         match.onPitch ? 'Между эпизодами' : 'Следите за матчем с бровки');
       setText(ui.action, isFinished ? (match.quick ? 'Переиграть с 72′' : 'К отчёту →') : isHalf ? 'Второй тайм →' :
-        match.onPitch ? 'Следующий эпизод →' : 'К выходу или финалу →');
+        match.onPitch ? 'Следующий эпизод →' : match.sentOff != null || match.selection.role === 'unavailable' ?
+          'К финалу →' : 'К выходу или финалу →');
     }
     ui.drill.hidden = !practice;
     if (practice) {
@@ -907,7 +930,8 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     const canKick = state.own || Boolean(state.incoming);
     const kind = action === 'pass' && !canKick ? (state.teammate ? 'request' : state.opponent ? 'tackle' : null) :
       action === 'shot' && state.opponent ? 'press' : action;
-    if (!kind || (['shot','through'].includes(kind) && !canKick) || (kind === 'cross' && !state.own) ||
+    if (!kind || state.setPiece && !canKick && !state.teammate && action !== 'sprint' ||
+      (['shot','through'].includes(kind) && !canKick) || (kind === 'cross' && !state.own) ||
       (['press','contain'].includes(kind) && !state.opponent)) return;
     const armed = {id:identity,at:now(),kind,owner:state.owner,
       incoming:state.incoming, armed:canKick && ['shot','pass','through','cross'].includes(kind)};

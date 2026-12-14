@@ -1,10 +1,35 @@
 const AUDIBLE_FLOOR = .0002;
 
+function terraceTexture(context) {
+  const sampleRate = context.sampleRate;
+  const duration = 6;
+  const texture = context.createBuffer(2, sampleRate * duration, sampleRate);
+  for (let channel = 0; channel < texture.numberOfChannels; channel++) {
+    const data = texture.getChannelData(channel);
+    let random = 9747 + channel * 181;
+    let breath = 0;
+    let murmur = 0;
+    for (let i = 0; i < data.length; i++) {
+      random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+      const sample = random / 2147483648 - 1;
+      breath += (sample - breath) * .057;
+      murmur += (sample - murmur) * .16;
+      const t = i / sampleRate;
+      const wave = .72 + .12 * Math.cos(t * Math.PI) + .09 * Math.cos(t * Math.PI * 4 / 3 + channel * .8);
+      const nearVoices = Math.sin(t * Math.PI * 460) * murmur * .13 +
+        Math.sin(t * Math.PI * 638 + channel) * breath * .14;
+      data[i] = wave * ((sample * .35 + murmur * .76 + breath * .47) + nearVoices);
+    }
+  }
+  return texture;
+}
+
 export class MatchAudio {
   enabled = false;
   context = null;
   mixer = null;
   noiseBuffer = null;
+  terraceBuffer = null;
   stands = null;
 
   toggle() {
@@ -55,19 +80,20 @@ export class MatchAudio {
     const filter = this.context.createBiquadFilter();
     const volume = this.context.createGain();
     const start = this.context.currentTime;
-    source.buffer = this.noiseBuffer;
+    this.terraceBuffer ??= terraceTexture(this.context);
+    source.buffer = this.terraceBuffer;
     source.loop = true;
     filter.type = 'bandpass';
-    filter.frequency.value = 490;
-    filter.Q.value = .43;
+    filter.frequency.value = 680;
+    filter.Q.value = .48;
     volume.gain.setValueAtTime(AUDIBLE_FLOOR, start);
-    volume.gain.exponentialRampToValueAtTime(.026, start + .4);
+    volume.gain.exponentialRampToValueAtTime(.034, start + .55);
     source.connect(filter);
     filter.connect(volume);
     volume.connect(this.mixer);
     source.onended = () => { source.disconnect(); filter.disconnect(); volume.disconnect(); };
     source.start();
-    this.stands = { source, filter, volume, level: 0 };
+    this.stands = { source, filter, volume, level: 0, lastSwell: start };
   }
 
   crowd(energy) {
@@ -77,8 +103,13 @@ export class MatchAudio {
     if (level === stands.level) return;
     stands.level = level;
     const now = this.context.currentTime;
-    stands.volume.gain.setTargetAtTime(.026 + level * .073, now, .24);
-    stands.filter.frequency.setTargetAtTime(490 + level * 240, now, .28);
+    stands.volume.gain.setTargetAtTime(.018 + level * .103, now, .34);
+    stands.filter.frequency.setTargetAtTime(640 + level * 330, now, .40);
+    if (level >= .62 && now - stands.lastSwell > 4.2) {
+      stands.lastSwell = now;
+      this.noise(1050, .54, .82, .11, { attack: .29, offset: .19 });
+      this.noise(610, .41, 1.18, .12, { delay: .16, attack: .32, offset: .43 });
+    }
   }
 
   envelope(start, duration, volume, attack) {
@@ -165,6 +196,7 @@ export class MatchAudio {
         this.tone(186,65,.14,.26,{waveform:'triangle'});
         this.noise(1090,.76,.14,.26,{attack:.007,offset:.21});
         this.tone(92,44,.08,.14,{delay:.11});
+        this.noise(1950,.75,.61,.087,{delay:.09,attack:.20});
         break;
       case 'post':
         this.tone(1360,1180,.27,.12,{waveform:'sine'});
@@ -178,6 +210,9 @@ export class MatchAudio {
         this.tone(382, 301, .69, .063, { delay: .14, attack: .13, waveform: 'triangle' });
         this.tone(471, 365, .52, .056, { delay: .25, attack: .11, waveform: 'triangle' });
         this.noise(1380, .53, .125, .16, { attack: .008, delay: .11, offset: .23 });
+        for (const delay of [.31, .43, .48, .63, .73]) {
+          this.noise(2400, .58, .046, .075 + (delay % .08), { delay, offset: delay, attack: .003 });
+        }
         break;
       case 'miss':
         this.noise(370, .58, .49, .14, { attack: .10, offset: .48 });
@@ -212,5 +247,6 @@ export class MatchAudio {
     this.context = null;
     this.mixer = null;
     this.noiseBuffer = null;
+    this.terraceBuffer = null;
   }
 }
