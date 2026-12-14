@@ -28,7 +28,7 @@ const POSITION_SKILLS = {
   cm: ['passing', 'control'], cb: ['defense', 'passing'],
 };
 const CUP_NAMES = {
-  'eng-pl': 'Кубок Англии', 'esp-ll': 'Кубок Испании', 'ita-sa': 'Кубок Италии',
+  'eng-pl': 'Кубок Англии', 'eng-ch': 'Кубок Чемпионшипа', 'esp-ll': 'Кубок Испании', 'ita-sa': 'Кубок Италии',
   'ger-bl': 'Кубок Германии', 'fra-l1': 'Кубок Франции', 'rus-rpl': 'Кубок России',
   northern: 'Северный кубок',
 };
@@ -179,7 +179,7 @@ function otherLeagueTopTwo(leagueId, seed, season) {
 }
 
 export function continentalQualifiers(table, leagueId, seed, season) {
-  return LEAGUES.flatMap((league) => league.id === leagueId
+  return LEAGUES.filter((league) => league.level === 1).flatMap((league) => league.id === leagueId
     ? table.slice(0, 2).map(({ clubId }) => clubId)
     : otherLeagueTopTwo(league.id, seed, season));
 }
@@ -240,6 +240,10 @@ function evaluateWindow(career, window, index) {
   const code = nationalityCode(career.player);
   if (!code) {
     window.reason = 'Для этого гражданства в игровом календаре пока нет сборной.';
+    return;
+  }
+  if (career.medical?.injury?.returnDate > window.date) {
+    window.reason = 'Штаб просмотрел данные медосмотра. Дата допуска к матчам позже этого окна сборных.';
     return;
   }
   const level = window.grade;

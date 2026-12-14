@@ -8,7 +8,7 @@ const modules = [
   'competitions.js', 'economy.js', 'social.js',
 ];
 const assetFiles = [
-  'mark.svg', 'career-hero.webp', 'player-portrait.webp',
+  'mark.svg', 'career-hero.webp', 'kickoff-night.webp', 'player-portrait.webp',
   'player-portrait-2.webp', 'player-portrait-3.webp',
 ];
 

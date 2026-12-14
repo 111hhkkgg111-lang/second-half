@@ -1,6 +1,6 @@
 # Источники футбольных данных
 
-База игры использует опубликованные составы и участников шести высших дивизионов сезона 2026/27. Это срез сезона с датами исходных ревизий Википедии с 21 сентября по 25 ноября 2026 года. Некоторые наблюдаемые в сезоне игроки могли покинуть клуб после публикации. Игра продолжает карьеру в собственной симуляции с исходными клубами и составами. Клубные эмблемы, фотографии, официальные комплекты формы и реальные результаты в игру не перенесены.
+База игры использует опубликованные составы и участников шести высших дивизионов и английского Чемпионшипа сезона 2026/27. Это срез сезона с датами исходных ревизий Википедии с 21 сентября по 25 ноября 2026 года. Некоторые наблюдаемые в сезоне игроки могли покинуть клуб после публикации. Игра продолжает карьеру в собственной симуляции с исходными клубами и составами. Клубные эмблемы, фотографии, официальные комплекты формы и реальные результаты в игру не перенесены.
 
 ## Составы
 
@@ -16,19 +16,22 @@
 
 ## Список участников
 
-Список участников пяти чемпионатов сверили со снимком [OpenFootball](https://github.com/openfootball/football.json/tree/master/2026-27), публичное достояние [CC0](https://github.com/openfootball/football.json/blob/master/LICENSE.md). Участников России сверили с навигацией на [официальном сайте РПЛ](https://www.premierliga.ru/clubs/fakel/). Закрытые базы данных, медиа и тексты этих сайтов в игру не включены.
+Список участников шести чемпионатов сверили со снимком [OpenFootball](https://github.com/openfootball/football.json/tree/master/2026-27), публичное достояние [CC0](https://github.com/openfootball/football.json/blob/master/LICENSE.md). Участников России сверили с навигацией на [официальном сайте РПЛ](https://www.premierliga.ru/clubs/fakel/). Закрытые базы данных, медиа и тексты этих сайтов в игру не включены.
+
+Для Чемпионшипа сверили 24 клуба с [зафиксированным файлом календаря OpenFootball](https://github.com/openfootball/football.json/blob/e6744429ee395bc86f247348c6184bb08d4eb361/2026-27/en.2.json). В исходном файле 46 туров и 552 пары команд. В игре календарь строится заново на 46 туров, а матчи и переходы симулируются. Уэльские клубы «Кардифф Сити», «Суонси Сити» и «Рексем» показаны в этом дивизионе футбольной системы Англии. Из 680 строк OpenFootballBase исключили три записи об ушедших по метке `left_mid`. Опубликованные 677 имён соответствуют ревизиям с 1 по 12 ноября 2026 года. Игровые роли, рейтинги, схемы и комплекты формы смоделированы. Точные ссылки на ревизии и привязка каждого игрока хранятся в [championship-2026-27.js](./championship-2026-27.js).
 
 ## Охват игрового среза
 
-| Страна | Высший дивизион | Клубы | Футболисты |
+| Футбольная система | Дивизион | Клубы | Футболисты |
 | --- | --- | ---: | ---: |
 | Англия | Премьер-лига | 20 | 576 |
+| Англия | Чемпионшип | 24 | 677 |
 | Испания | Ла Лига | 20 | 524 |
 | Италия | Серия А | 20 | 600 |
 | Германия | Бундеслига | 18 | 533 |
 | Франция | Лига 1 | 18 | 532 |
 | Россия | Премьер-лига | 16 | 459 |
-| Всего | 6 | 112 | 3224 |
+| Всего | 7 | 136 | 3901 |
 
 ## Ревизии составов по клубам
 
@@ -54,6 +57,33 @@
 - Халл Сити · [2026–27 Hull City A.F.C. season (en, 2026-11-10)](https://en.wikipedia.org/w/index.php?oldid=1384940307) · [Hull City Association Football Club 2026-2027 (it, 2026-11-07)](https://it.wikipedia.org/w/index.php?oldid=153253086)
 - Челси · [2026–27 Chelsea F.C. season (en, 2026-11-10)](https://en.wikipedia.org/w/index.php?oldid=1384943017) · [Chelsea Football Club 2026-2027 (it, 2026-11-10)](https://it.wikipedia.org/w/index.php?oldid=153305571) · [Saison 2026-2027 du Chelsea FC (fr, 2026-10-12)](https://fr.wikipedia.org/w/index.php?oldid=240309551)
 - Эвертон · [2026–27 Everton F.C. season (en, 2026-11-10)](https://en.wikipedia.org/w/index.php?oldid=1384899735) · [Everton Football Club 2026-2027 (it, 2026-11-07)](https://it.wikipedia.org/w/index.php?oldid=153245544)
+
+### Англия · Чемпионшип
+
+- Бирмингем Сити · [Birmingham City Football Club 2026-2027 (it, 2026-11-01)](https://it.wikipedia.org/w/index.php?oldid=153157141)
+- Блэкберн Роверс · [2026–27 Blackburn Rovers F.C. season (en, 2026-11-12)](https://en.wikipedia.org/w/index.php?oldid=1385318464)
+- Болтон Уондерерс · [2026–27 Bolton Wanderers F.C. season (en, 2026-11-11)](https://en.wikipedia.org/w/index.php?oldid=1385063913)
+- Бристоль Сити · [2026–27 Bristol City F.C. season (en, 2026-11-12)](https://en.wikipedia.org/w/index.php?oldid=1385356578)
+- Бёрнли · [Burnley F.C. (en, 2026-11-08)](https://en.wikipedia.org/w/index.php?oldid=1384528057)
+- Кардифф Сити · [2026–27 Cardiff City F.C. season (en, 2026-11-12)](https://en.wikipedia.org/w/index.php?oldid=1385166719)
+- Чарльтон Атлетик · [2026–27 Charlton Athletic F.C. season (en, 2026-11-12)](https://en.wikipedia.org/w/index.php?oldid=1385323114)
+- Дерби Каунти · [2026–27 Derby County F.C. season (en, 2026-11-12)](https://en.wikipedia.org/w/index.php?oldid=1385333748)
+- Линкольн Сити · [2026–27 Lincoln City F.C. season (en, 2026-11-12)](https://en.wikipedia.org/w/index.php?oldid=1385166871)
+- Мидлсбро · [2026–27 Middlesbrough F.C. season (en, 2026-11-12)](https://en.wikipedia.org/w/index.php?oldid=1385264992)
+- Миллуолл · [2026–27 Millwall F.C. season (en, 2026-11-08)](https://en.wikipedia.org/w/index.php?oldid=1384411083)
+- Норвич Сити · [2026–27 Norwich City F.C. season (en, 2026-11-11)](https://en.wikipedia.org/w/index.php?oldid=1385010414)
+- Портсмут · [2026–27 Portsmouth F.C. season (en, 2026-11-12)](https://en.wikipedia.org/w/index.php?oldid=1385326172)
+- Престон Норт Энд · [2026–27 Preston North End F.C. season (en, 2026-11-12)](https://en.wikipedia.org/w/index.php?oldid=1385166962)
+- Куинз Парк Рейнджерс · [2026–27 Queens Park Rangers F.C. season (en, 2026-11-10)](https://en.wikipedia.org/w/index.php?oldid=1384770047)
+- Шеффилд Юнайтед · [2026–27 Sheffield United F.C. season (en, 2026-11-12)](https://en.wikipedia.org/w/index.php?oldid=1385166991)
+- Саутгемптон · [2026–27 Southampton F.C. season (en, 2026-11-10)](https://en.wikipedia.org/w/index.php?oldid=1384892223)
+- Сток Сити · [2026–27 Stoke City F.C. season (en, 2026-11-11)](https://en.wikipedia.org/w/index.php?oldid=1385066053)
+- Суонси Сити · [2026–27 Swansea City A.F.C. season (en, 2026-11-10)](https://en.wikipedia.org/w/index.php?oldid=1384767440)
+- Уотфорд · [2026–27 Watford F.C. season (en, 2026-11-11)](https://en.wikipedia.org/w/index.php?oldid=1385010473)
+- Вест Бромвич Альбион · [2026–27 West Bromwich Albion F.C. season (en, 2026-11-08)](https://en.wikipedia.org/w/index.php?oldid=1384412543)
+- Вест Хэм Юнайтед · [2026–27 West Ham United F.C. season (en, 2026-11-08)](https://en.wikipedia.org/w/index.php?oldid=1384413030)
+- Вулверхэмптон Уондерерс · [2026–27 Wolverhampton Wanderers F.C. season (en, 2026-11-09)](https://en.wikipedia.org/w/index.php?oldid=1384673594)
+- Рексем · [2026–27 Wrexham A.F.C. season (en, 2026-11-12)](https://en.wikipedia.org/w/index.php?oldid=1385167055)
 
 ### Испания · Ла Лига
 

@@ -471,6 +471,151 @@ button.timeline-fixture:hover,.next-fixture {background:#294637;border-radius:7p
   .timeline-fixture {grid-template-columns:49px 23px minmax(0,1fr) auto;gap:5px}
   .trophy-page .bracket-grid {grid-auto-columns:205px}
 }
+
+/* Second Half 2.0 */
+.start-shell { display:block; min-height:100dvh; background:#0b1521 }
+.start-shell .sidebar { display:none }
+.start-shell .mobile-brand { display:block }
+.start-shell .topbar,
+.start-shell .footer { padding-inline:max(18px, calc((100% - 1220px) / 2)); background:#0e1a27; border-color:#24394a }
+.start-shell .topbar { justify-content:flex-start; min-height:64px; gap:22px }
+.start-shell .topbar .header-tag { display:none }
+.start-shell .topbar .crumb { color:#bcd1de }
+.start-shell .brand-period { color:#d5ff78 }
+.start-shell .landing-page { padding:clamp(12px,2.4vw,27px) clamp(12px,3vw,32px) 25px; max-width:1284px }
+.landing-page .landing-hero {
+  min-height:clamp(450px,46vw,590px);
+  border:1px solid #335466;
+  border-radius:15px;
+  background-color:#071a29;
+  background-image:linear-gradient(90deg,#05141ceb 1%,#071927c2 30%,#06172418 66%),url('./assets/kickoff-night.webp');
+  background-position:65% center;
+  box-shadow:0 12px 40px #0005;
+}
+.landing-page .hero-content { padding:clamp(25px,6vw,80px) }
+.landing-page .hero h1 {
+  font-size:clamp(74px,10.8vw,151px);
+  line-height:.78;
+  letter-spacing:-.088em;
+  margin:0 0 25px;
+  text-shadow:0 3px 18px #09151f99;
+}
+.landing-page .hero p { color:#d5e7ee; font-size:clamp(1rem,2vw,1.27rem); max-width:none }
+.kickoff-actions { display:flex; flex-wrap:wrap; gap:10px }
+.kickoff-actions .btn { margin:0; min-height:52px }
+.kickoff-actions .outline-light { background:#0d2435b8; border-color:#84a6bd }
+.start-shell .resume { background:#152637; border-color:#354f64; padding:16px }
+.start-shell .resume img { width:52px }
+.kickoff-summary {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:15px;
+  padding:16px 3px;
+  margin-top:11px;
+  border-bottom:1px solid #2e4352;
+}
+.kickoff-summary h2 { font-size:1.04rem; margin-bottom:5px }
+.kickoff-summary p { color:#b7cbd7; line-height:1.4; font-size:.92rem }
+.kickoff-score { display:flex; align-items:center; gap:9px; white-space:nowrap; padding-left:9px }
+.kickoff-score b { font-size:1.32rem; font-variant-numeric:tabular-nums }
+.kickoff-score time { padding-left:8px; border-left:1px solid #527084; color:#d5ff78; font-weight:800 }
+.version-label { display:block; margin-top:6px; color:#afc3cf; font-size:.78rem }
+.creator-pitch {
+  height:82px;
+  width:132px;
+  margin:0 0 13px;
+  position:relative;
+  background:repeating-linear-gradient(90deg,#235e4a 0 13px,#2a6a55 13px 26px);
+  border:1px solid #8bc09d;
+  border-radius:5px;
+  isolation:isolate;
+}
+.creator-pitch::before,
+.creator-pitch::after { content:''; position:absolute; width:15%; height:58%; top:21%; border:1px solid #a7d2a9; opacity:.72 }
+.creator-pitch::before { left:0; border-left:0 }
+.creator-pitch::after { right:0; border-right:0 }
+.creator-pitch i { position:absolute; left:50%; top:0; bottom:0; border-left:1px solid #a7d2a9 }
+.creator-pitch i::before { content:''; position:absolute; top:50%; left:0; translate:-50% -50%; border:1px solid #a7d2a9; border-radius:50%; width:25px; height:25px }
+.creator-pitch b {
+  position:absolute;
+  top:50%;
+  left:50%;
+  translate:-50% -50%;
+  z-index:1;
+  color:#182b21;
+  background:#d5ff78;
+  border:2px solid #254236;
+  border-radius:99px;
+  font-size:.69rem;
+  padding:5px;
+}
+.creator-pitch b[data-role=rw] { left:72%; top:79% }
+.creator-pitch b[data-role=st] { left:78% }
+.creator-pitch b[data-role=cb] { left:25% }
+.full-squad summary { cursor:pointer; padding:12px 0; color:#d6efca; font-size:.9rem; font-weight:700 }
+.calendar-next {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  background:linear-gradient(115deg,#20394b,#182b33 58%,#152622);
+  border-color:#406175;
+  padding:clamp(16px,2.6vw,30px);
+}
+.calendar-next h2 { font-size:clamp(1.25rem,3vw,2rem); margin:4px 0; letter-spacing:-.046em }
+.calendar-next p { color:#cee1e5; line-height:1.4 }
+.section-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:15px 0 }
+.section-tabs button {
+  background:#192c33;
+  border:1px solid #446273;
+  border-radius:10px;
+  color:#e4edf0;
+  padding:8px 13px;
+  min-height:44px;
+  font-weight:730;
+}
+.section-tabs button[aria-pressed=true] { background:#d3fb80; color:#172825; border-color:#afd85a }
+.calendar-months { display:grid; gap:13px }
+.month-card { padding:11px clamp(12px,2.4vw,20px) }
+.month-card h2 { padding:6px 0 9px; text-transform:capitalize; font-size:1.12rem }
+.month-card .timeline { margin:0 }
+.month-card .timeline-fixture { min-height:49px; text-align:left }
+.calendar-page .bracket { margin-top:16px }
+.life-market { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px; align-items:start }
+.balance-card { background:linear-gradient(125deg,#243d56,#192a36); border-color:#47667e }
+.life-market .life-item .btn { min-height:44px }
+.player-feature {
+  position:relative;
+  border-color:#426174;
+  background:linear-gradient(120deg,#172b3b,#16272d 61%,color-mix(in srgb,var(--club-color) 45%,#141f2b));
+}
+.player-feature h2 { font-size:clamp(1.7rem,5vw,3.8rem); line-height:1; letter-spacing:-.055em }
+.player-feature > img { border-radius:11px; border:1px solid #6f8998 }
+.medical-card { border-color:#826c43; background:#352f25 }
+.medical-card .section-title .tag { background:#59492c; color:#ffe8b7 }
+.medical-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:12px 0 6px }
+.medical-choices > div { background:#262621; padding:11px; border-radius:10px; border:1px solid #5a5544 }
+.medical-choices p { font-size:.89rem; margin:5px 0 9px }
+.scout-panel { display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; margin:12px 0; border-color:#3e616e; background:#1b303a }
+.scout-panel p { margin:5px 0 0; color:#d5e5e9 }
+.scout-panel dl { display:flex; flex-wrap:wrap; gap:14px; margin:0 }
+.scout-panel dt { font-size:.8rem; color:#c2d6d9 }
+.scout-panel dd { font-weight:800; font-size:1.13rem; margin:3px 0 0 }
+@media(max-width:610px) {
+  .landing-page .landing-hero {
+    min-height:510px;
+    align-items:flex-end;
+    background-image:linear-gradient(0deg,#071620 6%,#071927c0 26%,#0617240a 78%),url('./assets/kickoff-night.webp');
+    background-position:78% center;
+  }
+  .landing-page .hero-content { padding:24px 17px }
+  .landing-page .hero h1 { font-size:clamp(64px,18vw,93px) }
+  .kickoff-summary { align-items:flex-start }
+  .kickoff-summary p { font-size:.84rem }
+  .life-market,.medical-choices { grid-template-columns:1fr }
+}
 .feed-post .post-reason {margin-top:5px;font-size:.81rem;color:var(--muted)}
 .archive-matches .calendar-row small {display:block;margin-left:auto;color:var(--muted);font-size:.68rem}
 .life-item-main {display:flex;align-items:center;gap:8px;min-width:0}

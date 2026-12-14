@@ -4,7 +4,7 @@ import {
   getPendingReport, acknowledgeReport, completeTutorial, encodeCareer, decodeCareer,
   deleteCareer, getInitialClubs, getStartingRole, getCompetitor, getNextFixture, getDecision, getDressingLineup, getFixtureOutlook, getReportMoments,
   getTable, getLeaders, getSeasonStats, getCareerStats, getClubStats, startMatch, finishMatch,
-  train, getOffers, acceptOffer, canRequestLoan, requestLoan, startNextSeason,
+  train, getOffers, acceptOffer, canRequestLoan, requestLoan, startNextSeason, getMedicalStatus, chooseRecovery, getCareerProspects,
 } from './career.js';
 import { createQuickMatch, createPractice, choosePracticeStep, PRACTICE_STAGES } from './match.js';
 import {
@@ -20,6 +20,7 @@ import { drawPlayerSprite } from './match-art.js';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#confirm');
+const VERSION = '2.0.0-rc.1';
 const club = getCareerClub;
 const nf = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
 const number = (value) => nf.format(value);
@@ -49,12 +50,13 @@ const nationName = id => CATALOG_COUNTRIES.find(country => country.id === id)?.n
 const appearances = ['./assets/player-portrait.webp','./assets/player-portrait-2.webp','./assets/player-portrait-3.webp'];
 const avatar = (index) => appearances[Number(index)] || appearances[0];
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { day:'numeric', month:'long', timeZone:'UTC' });
+const monthFormat = new Intl.DateTimeFormat('ru-RU', { month:'long', year:'numeric', timeZone:'UTC' });
 const fixtureDate = (fixture) => {
   const time = Date.parse(fixture?.date);
   return Number.isFinite(time) ? dateFormat.format(time) : '—';
 };
 const fixtureTitle = fixture => [fixture.competitionName || leagueName(), fixture.stage].filter(Boolean).join(' · ');
-const labelRole = (role) => role === 'starter' ? 'Стартовый состав' : 'Запас';
+const labelRole = (role) => ({starter:'Стартовый состав', unavailable:'Вне заявки'})[role] || 'Запас';
 const reportLatest = () => career?.reports.at(-1);
 const userPos = () => POSITIONS.find(({id}) => id === career.player.position);
 const badge = (id, variant = '') => `<span class="club-badge ${variant}" style="--club:${club(id).color};--kit:${club(id).secondary}" aria-label="${club(id).name}"><svg viewBox="0 0 48 53" aria-hidden="true"><path d="M4 5 24 1l20 4v19c0 12-10 21-20 27C14 45 4 36 4 24Z" fill="var(--club)" stroke="var(--kit)" stroke-width="2"/><path d="m9 30 30-13v8L11 37z" fill="var(--kit)" opacity=".34"/><path d="m14 11 10-3 10 3" fill="none" stroke="var(--kit)" stroke-width="1.5"/><text x="24" y="29" text-anchor="middle" fill="#fff" font-size="12" font-weight="850" font-family="system-ui">${club(id).short}</text></svg></span>`;
@@ -74,12 +76,14 @@ let selectedReport = career && getPendingReport(career);
 let practiceReturn = 'dressing';
 let negotiationId;
 let socialTab = 'feed';
+let calendarFilter = 'all';
+let lifeTab = 'account';
 let notice = '';
 
 function layout(body, page, subtitle = '') {
   const hasCareer = Boolean(career) && !['landing','create','clubs','data'].includes(page);
   const links = hasCareer ? nav.map(([id,text]) => `<button data-action="nav:${id}" class="nav-link ${page === id ? 'selected' : ''}" ${page === id ? 'aria-current="page"' : ''}>${icon(id)}<span>${text}</span>${(id === 'offers' && getOffers(career).length || id === 'social' && getSocialUnread(career)) ? '<i class="nav-dot"></i>' : ''}</button>`).join('') : '';
-  return `<div class="shell ${hasCareer ? 'has-career' : 'public-shell'}">
+  return `<div class="shell ${hasCareer ? 'has-career' : 'public-shell'} ${page === 'landing' ? 'start-shell' : ''}">
     <aside class="sidebar"><button class="brand-button" data-action="nav:${hasCareer ? 'home' : 'landing'}" aria-label="Второй тайм, главная">${brand}</button>
       ${hasCareer ? `<span class="nav-caption">МОЯ КАРЬЕРА</span><nav aria-label="Разделы карьеры">${links}</nav><div class="sidebar-bottom"><div class="league-emblem">${icon('trophy',18)}</div><span>${leagueName()}<small>Сезон ${seasonLabel()}</small></span></div><button class="nav-link exit-link" data-action="nav:landing">${icon('exit',18)}<span>Главное меню</span></button>` : `<div class="sidebar-line"></div><div class="sidebar-public"><div class="league-emblem">${icon('pitch',20)}</div><span>Второй тайм<small>Футбольная карьера</small></span></div>`}
     </aside>
@@ -94,28 +98,26 @@ function layout(body, page, subtitle = '') {
 }
 
 function landing() {
-  const resume = career ? `<section class="resume card"><img src="${avatar(career.player.appearance)}" alt=""><div><h2>${safe(career.player.name)}</h2><p>«${club(career.clubId).name}» · Сезон ${seasonLabel()} · ${career.activeMatch ? 'Матч в игре' : getPendingReport(career) ? 'Отчёт о матче' : career.round >= career.schedule.length ? 'Сезон завершён' : 'Тур '+(career.round + 1)}</p></div>${button('Продолжить', 'continue')}</section>` : '';
+  const stage = career && (career.activeMatch ? 'Матч в игре' : getPendingReport(career) ? 'Готов отчёт о матче' : fixtureDate(getNextFixture(career)));
+  const resume = career ? `<section class="resume card"><img src="${avatar(career.player.appearance)}" alt=""><div><h2>${safe(career.player.name)}</h2><p>${safe(club(career.clubId).name)} · ${seasonLabel()}${stage === '—' ? '' : ' · '+safe(stage)}</p></div>${button('Продолжить', 'continue')}</section>` : '';
   return layout(`<section class="hero landing-hero">
-      <div class="hero-content"><span class="eyebrow"><i></i> ФУТБОЛЬНАЯ КАРЬЕРА</span>
-      <h1>Второй<br>тайм<span>.</span></h1>
-      <p>Один футболист. Свой клуб, свой дебют, своя карьера.</p>
+      <div class="hero-content"><h1>Второй<br>тайм<span>.</span></h1>
+      <p>Карьера одного футболиста</p>
+      <div class="kickoff-actions">
       ${button('Попробовать матч', 'quick', 'primary', 'play')}
-      ${button(career ? 'Продолжить' : 'Новая карьера', career ? 'continue' : 'new', 'outline-light', '')}
-      ${career ? button('Новая карьера', 'new', 'outline-light', '') : ''}</div>
+      ${button('Новая карьера', 'new', 'outline-light', '')}</div></div>
     </section>
-    ${resume}
-    <section class="landing-features">
-      <article class="card"><span class="feature-icon">${icon('pitch')}</span><h2>Играй эпизоды</h2><p>Двигайся джойстиком, открывайся под передачу, выбирай силу паса и удара.</p></article>
-      <article class="card"><span class="feature-icon">${icon('player')}</span><h2>Заработай место</h2><p>Выбери позицию и клуб. Тренер учитывает форму, усталость и последние матчи.</p></article>
-      <article class="card"><span class="feature-icon">${icon('trophy')}</span><h2>Дойди до титула</h2><p>Сыграй полный сезон, принимай предложения клубов и сохраняй историю выступлений.</p></article>
-    </section>${saveTools()}`, 'landing');
+    ${resume}<section class="kickoff-summary">
+      <div><h2>Быстрый матч</h2><p>Правый фланг «Динамо». У тебя 18 минут, чтобы отыграться.</p></div>
+      <div class="kickoff-score">${badge('q2494171','small')} <b>0:1</b> ${badge('q795978','small')} <time>72′</time></div>
+    </section>${saveTools()}<small class="version-label">Версия ${VERSION}</small>`, 'landing', 'Футбольная карьера');
 }
 
 function dataPage() {
   const count = publishedLeagues.reduce((total, league) => total + getClubs(league.id).length, 0);
   return layout(`<button class="text-btn back-btn" data-action="nav:${career ? 'home' : 'landing'}">${icon('back',17)} Назад</button>
-    <div class="page-heading"><span class="kicker">СОСТАВЫ И МЕТОДИКА</span><h1>Футбольные данные</h1><p>${count} клубов · ${publishedLeagues.length} высших дивизионов.</p></div>
-    <section class="card panel"><div class="list">${publishedLeagues.map(league => `<div class="list-row data-row"><span>${safe(nationName(league.countryId))}</span><strong>${safe(league.name)}</strong><span>${getClubs(league.id).length} клубов · ${safe(league.season || league.seasonLabel || '2026/27')}</span></div>`).join('')}</div></section>
+    <div class="page-heading"><h1>Футбольные данные</h1><p>${count} клубов · ${publishedLeagues.length} дивизионов.</p></div>
+    <section class="card panel"><div class="list">${publishedLeagues.map(league => `<div class="list-row data-row"><span>${safe(nationName(league.countryId))} · уровень ${league.level}</span><strong>${safe(league.name)}</strong><span>${getClubs(league.id).length} клубов · ${safe(league.season || league.seasonLabel || '2026/27')}</span></div>`).join('')}</div></section>
     <section class="card panel"><h2>Источники составов</h2><p>Составы сезона взяты из открытых снимков. Позиции для игры сгруппированы, а сила, роль, тактика и форма моделируются симуляцией.</p>
     <div class="save-tools"><a href="https://github.com/florentfougeres/OpenFootballBase-Data/releases/tag/data-1.38.1" target="_blank" rel="noopener noreferrer">Срез OpenFootballBase</a><a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ru" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a><a href="./world-data/CREDITS.md" target="_blank" rel="noopener noreferrer">Ревизии источников по клубам</a></div>
     </section>`, 'data', 'Источники');
@@ -130,7 +132,7 @@ function creator() {
       <div class="form-cols"><label class="form-label">Гражданство<select name="countryId">${countries.map((entry) => `<option value="${safe(entry.id)}" ${entry.id === draft.countryId ? 'selected' : ''}>${safe(entry.name)}</option>`).join('')}</select></label>
       <label class="form-label">Ведущая нога<select name="foot"><option value="right" ${draft.foot === 'right' ? 'selected' : ''}>Правая</option><option value="left" ${draft.foot === 'left' ? 'selected' : ''}>Левая</option></select></label></div>
       <fieldset><legend>Внешность</legend><div class="appearance-choices">${appearances.map((path,i) => `<label class="appearance"><input type="radio" name="appearance" value="${i}" aria-label="Внешность ${i+1}" ${Number(draft.appearance) === i ? 'checked' : ''}><img src="${path}" alt=""></label>`).join('')}</div></fieldset></div>
-      <div class="card form-panel"><h2>На поле</h2><label class="form-label">Позиция<select name="position">${POSITIONS.map((pos) => `<option value="${pos.id}" ${pos.id === draft.position ? 'selected' : ''}>${pos.name}</option>`).join('')}</select></label><p class="field-description" data-description="position"></p>
+      <div class="card form-panel creator-role"><h2>На поле</h2><div class="creator-pitch" aria-hidden="true"><i></i><b data-position-marker></b></div><label class="form-label">Позиция<select name="position">${POSITIONS.map((pos) => `<option value="${pos.id}" ${pos.id === draft.position ? 'selected' : ''}>${pos.name}</option>`).join('')}</select></label><p class="field-description" data-description="position"></p>
         <label class="form-label">Стартовый профиль<select name="profile">${PROFILES.map((profile) => `<option value="${profile.id}" ${profile.id === draft.profile ? 'selected' : ''}>${profile.name}</option>`).join('')}</select></label><p class="field-description" data-description="profile"></p>
         <button class="btn primary" type="submit">Выбрать клуб${icon('forward',18)}</button></div>
     </form>`, 'create', 'Новая карьера');
@@ -191,14 +193,20 @@ function renderClubList() {
   const terms = getInitialContract(team.id, draft.position);
   const rosterDate = source?.date || team.rosterDate || league?.rosterDate || team.dataDate || league?.season || '';
   const previewSquad = competitor ? [competitor,...squad.filter(person => person.id !== competitor.id)] : squad;
+  const additionalSquad = previewSquad.slice(8);
   detail.innerHTML = `<div class="club-feature" style="--club-color:${team.color}">${badge(team.id,'large')}<div><span class="kicker">${safe(league?.name || 'Северная лига')}</span><h2>${safe(team.name)}</h2><p>${safe(team.city || '')} · ${safe(team.formation || '')}</p></div></div>
     <div class="club-signing"><div><span class="kicker">ТВОЯ РОЛЬ</span><strong>${safe(role)}</strong><small>${roleOutlook(role)}</small></div>
     <div><span class="kicker">КОНКУРЕНТ НА ПОЗИЦИИ</span><strong>${competitor?.name ? safe(competitor.name) : 'Данных пока нет'}</strong><small>${safe(POSITIONS.find(p => p.id === draft.position).name)}${competitor?.level ? ' · '+competitor.level+'/100' : ''}${team.rosterSources ? ' · игровая роль' : ''}</small></div></div>
     <div class="club-contract">${contractTerms(terms)}${button('Подписать контракт','choose:'+team.id,'primary','check')}</div>
     <div class="squad-preview"><div class="section-title"><h3>Состав</h3><span>${safe(rosterDate)}</span></div>
-    ${previewSquad.length ? `<ul>${previewSquad.slice(0,9).map(person => `<li><span>${rosterPosition(person.position)}</span><strong>${safe(person.name)}</strong></li>`).join('')}</ul>` : empty('Проверенный состав пока недоступен.')}
+    ${previewSquad.length ? rosterList(previewSquad.slice(0,8)) : empty('Проверенный состав пока недоступен.')}
+    ${additionalSquad.length ? `<details class="full-squad"><summary>Остальные игроки (${additionalSquad.length})</summary>${rosterList(additionalSquad)}</details>` : ''}
     <p>${squad.length ? safe(team.rosterCoverage || 'Проверенная часть состава') : 'Имена футболистов не подтверждены.'}${sourceUrl ? ` · <a href="${safe(sourceUrl)}" target="_blank" rel="noopener noreferrer">Источник состава</a>` : ''}</p>
     </div>`;
+}
+
+function rosterList(squad) {
+  return `<ul>${squad.map(person => `<li><span>${rosterPosition(person.position)}</span><strong>${safe(person.name)}</strong></li>`).join('')}</ul>`;
 }
 
 function clubChoice() {
@@ -254,10 +262,22 @@ function preparation() {
   return `<section class="prep-section">${headline('Подготовка к туру')}<div class="training-grid">${TRAININGS.map((exercise) => `<button class="card training ${chosen === exercise.id ? 'chosen' : ''}" data-action="train:${exercise.id}" ${chosen || career.activeMatch ? 'disabled' : ''}><span class="feature-icon">${icon(trainingIcons[exercise.id] || 'target')}</span><span><strong>${exercise.name}</strong><small>${exercise.description}</small></span>${chosen === exercise.id ? icon('check',17) : ''}</button>`).join('')}</div></section>`;
 }
 
+function medicalPanel() {
+  const {injury, phase, remainingDays, choices} = getMedicalStatus(career);
+  if (!injury || phase === 'fit') return '';
+  return `<section class="card panel medical-card">
+    <div class="section-title"><h2>${safe(injury.name)}</h2>${tag(phase === 'injured' ? 'Восстановление' : 'Возвращение')}</div>
+    <p>${phase === 'injured' ? `Ожидаемый допуск ${fixtureDate({date:injury.returnDate})} · осталось ${remainingDays} дн.` : 'Допуск получен. Штаб учитывает нагрузку при выборе состава.'}</p>
+    ${phase === 'injured' && !career.activeMatch ? `<div class="medical-choices">${choices.map(choice => `<div><strong>${safe(choice.name)}</strong><p>${safe(choice.description)}</p>${choice.available ? button('Выбрать план','recovery:'+choice.id,'secondary','') : ''}</div>`).join('')}</div>
+      ${choices.every(choice => !choice.available) ? '<p>Следующее решение доступно с новой игровой недели или после допуска.</p>' : ''}
+    ` : ''}
+  </section>`;
+}
+
 function decisionDetails(decision) {
   const { competitor, rival } = decision;
   return `<div class="selection-details">
-    <div><span>Твой выход</span><strong>${decision.role === 'starter' ? 'С первых минут' : decision.entryMinute < 90 ? 'Около '+decision.entryMinute+'′' : 'Плановый отдых'}</strong></div>
+    <div><span>Твой выход</span><strong>${decision.role === 'starter' ? 'С первых минут' : decision.role === 'unavailable' ? 'Пропуск по здоровью' : decision.entryMinute < 90 ? 'Около '+decision.entryMinute+'′' : 'Плановый отдых'}</strong></div>
     ${competitor ? `<div><span>Прямой конкурент</span><strong>${safe(competitor.name)}</strong>${rival?.matches ? `<small>Около ${rival.minutes} мин. за посл. ${rival.matches} ${rival.matches === 1 ? 'матч' : 'матча'}${rival.contributions ? ' · гол+пас '+rival.contributions : ''}</small>` : ''}</div>` : ''}
   </div>`;
 }
@@ -283,8 +303,9 @@ function dashboard() {
     `<section class="hero career-hero"><div class="hero-content"><span class="eyebrow"><i></i> ИТОГИ СЕЗОНА ${seasonLabel()}</span><h2>Чемпион — «${club(table[0].clubId).name}»</h2><p>«${currentClub.name}» занял ${table.findIndex(({clubId}) => clubId === career.clubId)+1}-е место.</p>${needsNewContract(career) ? button('Выбрать контракт','nav:offers') : button('Начать новый сезон','season')}</div></section>`}
     <div class="dashboard-grid"><div>
       ${f ? `<section class="card coach-card"><div class="coach-header"><span class="feature-icon">${icon('player')}</span><div><span class="kicker">РЕШЕНИЕ ТРЕНЕРА</span><h2>${safe(matchClub.coach || 'Штаб сборной')}</h2></div>${tag(labelRole(coach.role))}</div><p>${safe(coach.reason)}</p>${decisionDetails(coach)}${coach.minutesNote ? `<p class="coach-quote">${safe(coach.minutesNote)}</p>` : ''}${coach.scheduleNote ? `<p>${safe(coach.scheduleNote)}</p>` : ''}<div class="coach-meta"><span>Доверие <strong>${Math.round(career.coachTrust ?? 50)}</strong></span><span>Твоя позиция <strong>${safe(userPos().name)}</strong></span></div></section>` : ''}
-      ${f && !career.activeMatch ? preparation() : ''}
-      ${f && !career.tutorialCompleted && !career.activeMatch ? `<section class="card latest-card"><div><span class="kicker">ТРЕНИРОВОЧНОЕ ПОЛЕ</span><h2>Освой управление</h2><p>Движение, передача и удар за несколько минут.</p></div>${button('Тренировка','practice','secondary','play')}</section>` : ''}
+      ${medicalPanel()}
+      ${f && !career.activeMatch && getMedicalStatus(career).phase !== 'injured' ? preparation() : ''}
+      ${f && !career.tutorialCompleted && !career.activeMatch && getMedicalStatus(career).phase !== 'injured' ? `<section class="card latest-card"><div><h2>Освой управление</h2><p>Движение, передача и удар.</p></div>${button('Тренировка','practice','secondary','play')}</section>` : ''}
       ${last ? `<section class="card panel latest-match"><div class="section-title"><div><span class="kicker">ПОСЛЕДНИЙ МАТЧ</span><h2>${safe(club(last.homeId).name)} ${last.homeScore}:${last.awayScore} ${safe(club(last.awayId).name)}</h2><p>${last.minutes} мин. · Оценка ${last.minutes ? number(last.rating) : '—'}</p></div>${button('Отчёт','latest','secondary')}</div>${reportHighlight(moments.positive,'up')}${reportHighlight(moments.improve,'down')}</section>` : ''}
     </div><aside class="dashboard-aside">
       ${weekPanel(week)}
@@ -328,8 +349,8 @@ function dressingRoom() {
     <div class="page-heading"><span class="kicker">${safe(fixtureTitle(match)).toUpperCase()}</span><h1>Раздевалка</h1></div>
     <section class="dressing-stage" style="--club-color:${own.color}"><div><span class="eyebrow"><i></i>${fixtureDate(match).toUpperCase()} · ${match.homeId === own.id ? 'ДОМА' : 'В ГОСТЯХ'}</span>
     ${matchup(match.homeId,match.awayId,active ? active.homeScore+' : '+active.awayScore : '—','hero-matchup')}
-    <div class="hero-actions">${button(active ? 'Продолжить матч' : 'Выйти на поле','play','primary','play')}
-    ${!active && !career.tutorialCompleted ? button('Тренировка управления','practice','outline-light','') : ''}</div></div>
+    <div class="hero-actions">${button(active ? 'Продолжить матч' : decision.role === 'unavailable' ? 'Смотреть матч клуба' : 'Выйти на поле','play','primary','play')}
+    ${!active && !career.tutorialCompleted && decision.role !== 'unavailable' && getMedicalStatus(career).phase !== 'injured' ? button('Тренировка управления','practice','outline-light','') : ''}</div></div>
     <img src="${avatar(career.player.appearance)}" alt=""></section>
     <div class="dressing-grid"><section class="card panel"><div class="section-title"><h2>План на матч</h2>${tag(labelRole(decision.role))}</div>
     <div class="brief-callout"><span class="feature-icon">${icon('target')}</span><div><h3>${safe(objective?.title || 'Играй по позиции')}</h3><p>${safe(objective?.description || decision.reason)}</p></div></div>
@@ -338,7 +359,8 @@ function dressingRoom() {
     ${decision.scheduleNote ? `<p>${safe(decision.scheduleNote)}</p>` : ''}
     <div class="dressing-opponent"><h3>Соперник</h3><div class="club-option-title">${badge(opposite.id)}<strong>${safe(opposite.name)}</strong></div><p>${safe(opposite.style)}</p><p>${safe(outlook?.meaning)}</p>${outlook?.form?.length ? `<div class="form-line" aria-label="Последние результаты соперника">${outlook.form.map(value => `<span class="form-dot form-${value}" title="${{W:'Победа',D:'Ничья',L:'Поражение'}[value]}">${{W:'В',D:'Н',L:'П'}[value]}</span>`).join('')}</div>` : ''}</div></section>
     <section class="card panel dressing-lineup" style="--club-color:${own.color}"><div class="section-title"><h2>${active ? 'Состав на поле' : 'Стартовый состав'}</h2>${tag(lineup.length+' игроков')}</div>${lineupView(lineup,decision)}
-    ${decision.role === 'bench' && !active?.onPitch ? `<div class="bench-row"><img src="${avatar(career.player.appearance)}" alt=""><div><span>Запас · ${safe(userPos().name)}</span><strong>${safe(career.player.name)}</strong></div></div>` : ''}</section></div>
+    ${decision.role !== 'starter' && !active?.onPitch ? `<div class="bench-row"><img src="${avatar(career.player.appearance)}" alt=""><div><span>${labelRole(decision.role)} · ${safe(userPos().name)}</span><strong>${safe(career.player.name)}</strong></div></div>` : ''}</section></div>
+    ${decision.role === 'unavailable' ? medicalPanel() : ''}
     ${equipmentPanel()}`, 'dressing','Раздевалка');
 }
 
@@ -349,14 +371,17 @@ function statStrip(stats) {
 function playerPage() {
   const player = career.player;
   const national = getNationalStats(career);
+  const medical = getMedicalStatus(career);
+  const team = club(career.clubId);
   return layout(`<div class="page-heading"><span class="kicker">ПРОФИЛЬ ИГРОКА</span><h1>Мой футболист</h1></div>
-    <section class="card player-card"><img src="${avatar(player.appearance)}" alt=""><div><span class="kicker">${userPos().name}</span><h2>${safe(player.name)}</h2><p>${safe(player.country)} · ${player.age} лет · ${player.foot === 'left' ? 'Левая' : 'Правая'} нога</p><div class="player-club">${badge(career.clubId,'small')} «${club(career.clubId).name}»</div></div></section>
+    <section class="card player-card player-feature" style="--club-color:${team.color}"><img src="${avatar(player.appearance)}" alt=""><div><span class="kicker">${userPos().name}</span><h2>${safe(player.name)}</h2><p>${safe(player.country)} · ${player.age} лет · ${player.foot === 'left' ? 'Левая' : 'Правая'} нога</p><div class="player-club">${badge(team.id,'small')} «${safe(team.name)}»</div></div></section>
     <div class="dashboard-grid"><div><section class="card panel"><h2>Сезон ${seasonLabel()}</h2>${statStrip(getSeasonStats(career))}</section>
     <section class="card panel"><h2>Вся карьера</h2>${statStrip(getCareerStats(career))}
     <div class="list">${getClubStats(career).map((row) => `<div class="list-row">${badge(row.clubId,'small')} <strong>${club(row.clubId).name}</strong><span>${row.appearances} мат. · ${row.goals} гол. · ${row.assists} асс.</span></div>`).join('')}</div></section>
     <section class="card panel"><h2>Сборная · ${safe(player.country)}</h2><h3>Молодёжная</h3>${statStrip(national.u21)}<h3>Основная</h3>${statStrip(national.senior)}</section>
     <section class="card panel"><h2>События карьеры</h2>${career.milestones.length ? `<div class="list">${[...career.milestones].reverse().map((item) => `<div class="list-row"><span class="feature-icon">${icon('bolt',15)}</span><div><strong>${safe(item.name)}</strong><p>${safe(item.description)}</p></div><span>${item.season}</span></div>`).join('')}</div>` : empty('Здесь появятся дебют и другие события карьеры.')}</section></div>
-    <aside><section class="card panel"><h2>Навыки</h2><div class="metric-bars">${Object.entries(SKILLS).map(([id,label]) => `<div><span>${label}<b>${number(player.skills[id])}</b></span><progress max="100" value="${player.skills[id]}"></progress></div>`).join('')}</div></section>
+    <aside>${medicalPanel()}${medical.history.length ? `<section class="card panel"><h2>История травм</h2><div class="list">${[...medical.history].reverse().map(injury => `<div class="list-row"><strong>${safe(injury.name)}</strong><span>${fixtureDate({date:injury.started})} – ${fixtureDate({date:injury.returnDate})}</span></div>`).join('')}</div></section>` : ''}
+    <section class="card panel"><h2>Навыки</h2><div class="metric-bars">${Object.entries(SKILLS).map(([id,label]) => `<div><span>${label}<b>${number(player.skills[id])}</b></span><progress max="100" value="${player.skills[id]}"></progress></div>`).join('')}</div></section>
     <section class="card panel"><h2>Контракт</h2><p>«${club(career.contract.clubId).name}» · До конца сезона ${career.contract.endSeason}</p>${contractTerms(getContractTerms(career))}${career.loan ? '<p>Текущий сезон проводишь в аренде.</p>' : ''}</section></aside></div>`, 'player','Мой игрок');
 }
 
@@ -372,12 +397,27 @@ function cupDates(cup) {
     <div class="list">${scheduled.map(stage => `<div class="list-row"><strong>${fixtureDate(stage)}</strong><span>${safe(stage.name)}</span></div>`).join('')}</div></section>`;
 }
 
+function tabBar(items, active, action, label) {
+  return `<div class="section-tabs" role="group" aria-label="${safe(label)}">${items.map(([id,name]) =>
+    `<button data-action="${action}:${id}" aria-pressed="${id === active}">${safe(name)}</button>`).join('')}</div>`;
+}
+
 function calendarPage() {
   const fixtures = getCareerCalendar(career);
   const next = getNextFixture(career);
   const outlook = getFixtureOutlook(career,next);
-  return layout(`<div class="page-heading"><span class="kicker">СЕЗОН ${seasonLabel()}</span><h1>Календарь</h1><p>Клубные матчи и вызовы в сборную в порядке игрового календаря.</p></div>
-    <section class="card panel timeline">${fixtures.map(fixture => `<div class="${next?.id === fixture.id ? 'next-fixture' : ''}">${calendarEntry(fixture)}${next?.id === fixture.id ? `<div class="calendar-brief"><p>${safe(outlook?.meaning)}</p>${button(career.activeMatch ? 'Продолжить матч' : 'В раздевалку',career.activeMatch ? 'play' : 'nav:dressing','secondary','play')}</div>` : ''}</div>`).join('')}</section>
+  const filters = [['all','Все матчи'],['upcoming','Предстоящие'],['played','Сыгранные']];
+  const shown = fixtures.filter(fixture => calendarFilter === 'all' || (calendarFilter === 'played') === Boolean(fixture.result));
+  const months = new Map();
+  for (const fixture of shown) {
+    const month = fixture.date.slice(0,7);
+    if (!months.has(month)) months.set(month, []);
+    months.get(month).push(fixture);
+  }
+  return layout(`<div class="page-heading"><span class="kicker">СЕЗОН ${seasonLabel()}</span><h1>Календарь</h1></div>
+    ${next ? `<section class="card calendar-next"><div><span class="kicker">БЛИЖАЙШИЙ МАТЧ · ${fixtureDate(next)}</span><h2>${safe(club(next.homeId).name)} — ${safe(club(next.awayId).name)}</h2><p>${safe(outlook?.meaning)}</p></div>${button(career.activeMatch ? 'Продолжить матч' : 'В раздевалку',career.activeMatch ? 'play' : 'nav:dressing','primary','play')}</section>` : ''}
+    ${tabBar(filters,calendarFilter,'calendar-filter','Показать матчи')}
+    <div class="calendar-months">${[...months].map(([month,matches]) => `<section class="card month-card"><h2>${monthFormat.format(new Date(month+'-01T00:00:00Z'))}</h2><div class="timeline">${matches.map(fixture => `<div class="${next?.id === fixture.id ? 'next-fixture' : ''}">${calendarEntry(fixture)}</div>`).join('')}</div></section>`).join('') || empty('В этом списке пока нет матчей.')}</div>
     ${cupDates(career.competitions?.domestic)}${cupDates(career.competitions?.continental)}`, 'calendar','Календарь');
 }
 
@@ -417,7 +457,7 @@ function ledgerRows(operations) {
   return `<div class="ledger">${operations.map(row => `<div class="ledger-row"><time>${fixtureDate(row)}</time><div><strong>${safe(row.description)}</strong>${row.source ? `<small>${safe(row.source)}</small>` : ''}</div><b class="${row.amount > 0 ? 'positive' : 'negative'}">${row.amount > 0 ? '+' : ''}${money(row.amount)}</b></div>`).join('')}</div>`;
 }
 
-function lifeItem(type, item) {
+function lifeItem(type, item, canTrain) {
   const quote = getPurchaseQuote(career,type,item.id,club(career.clubId));
   const wage = getContractTerms(career)?.wage || 0;
   const weeks = quote.price && wage ? Math.max(.1,Math.round(quote.price/wage*10)/10) : 0;
@@ -428,7 +468,7 @@ function lifeItem(type, item) {
   } else if (type === 'boots' && item.owned) {
     action = item.active ? tag('Надеты') : button('Надеть','equip:'+item.id,'secondary','');
   } else if (type === 'lesson' && item.active) {
-    action = button('Начать занятие','lesson','primary','play');
+    action = canTrain ? button('Начать занятие','lesson','primary','play') : '<small class="life-unavailable">После допуска</small>';
   } else if (item.active) {
     action = tag(type === 'agent' && item.until ? 'Работает до '+fixtureDate({date:item.until}) : 'Действует');
   } else {
@@ -440,7 +480,7 @@ function lifeItem(type, item) {
 
 function equipmentPanel() {
   const boots = getLifeOptions(career,club(career.clubId)).boots.filter(item => item.owned);
-  return `<section class="card panel equipment"><div class="section-title"><h2>Экипировка</h2>${button('Гардероб','nav:life','secondary','')}</div>
+  return `<section class="card panel equipment"><div class="section-title"><h2>Экипировка</h2>${button('Гардероб','life-tab:shop','secondary','')}</div>
     ${boots.length ? `<div class="page-actions">${boots.map(item => item.active ? tag(item.title+' · надеты') : button(item.title,'equip:'+item.id,'secondary','')).join('')}${career.player.bootStyle ? button('Штатные бутсы','equip:default','secondary','') : ''}</div>`
       : '<p>Сейчас на тебе клубные бутсы. Купленные пары можно сменить здесь перед матчем.</p>'}</section>`;
 }
@@ -451,15 +491,18 @@ function lifePage() {
   const terms = getContractTerms(career);
   const options = getLifeOptions(career,team);
   const savings = getSavings(career,team);
+  const canTrain = !career.activeMatch && getMedicalStatus(career).phase !== 'injured';
   const groups = [['housing','Жильё в городе клуба'],['lesson','Персональная подготовка'],['boots','Экипировка'],['agent','Агент']];
-  return layout(`<div class="page-heading"><span class="kicker">${safe(team.city || team.name).toUpperCase()}</span><h1>Моя жизнь</h1><p>Зарплата, личный счёт и покупки за игровые кроны.</p></div>
+  return layout(`<div class="page-heading"><span class="kicker">${safe(team.city || team.name).toUpperCase()}</span><h1>Моя жизнь</h1></div>
     <div class="life-summary"><section class="card panel balance-card"><span class="kicker">НА ЛИЧНОМ СЧЁТЕ</span><strong>${money(finance.balance)}</strong>
-      <p>${money(savings.weeklyIncome)} в неделю · жильё ${money(savings.weeklyCosts)} в неделю</p></section>
+      <p>${money(savings.weeklyIncome)} в неделю · жильё ${money(savings.weeklyCosts)} в неделю</p>
+      <p>Покупки за игровые кроны</p></section>
     <section class="card panel savings-card"><span class="kicker">ЛИЧНАЯ ЦЕЛЬ</span><h2>${safe(savings.goal.title)}</h2><p>${savings.remaining ? 'Осталось '+money(savings.remaining) : 'Цель достигнута'}${savings.weeks ? ' · около '+number(savings.weeks)+' недель по текущему окладу' : ''}</p>
       <progress max="100" value="${savings.progress}"></progress><div class="page-actions">${options.goal.filter(item => !item.active).map(item => button(item.title,'goal:'+item.id,'secondary','')).join('')}</div></section></div>
-    <div class="life-columns"><div>${groups.map(([type,label]) => `<section class="card panel life-group"><h2>${label}</h2><div class="life-items">${options[type].map(item => lifeItem(type,item)).join('')}</div></section>`).join('')}</div>
-    <aside><section class="card panel"><h2>Контракт</h2><p>${safe(club(terms?.clubId || career.clubId).name)} · ${safe(terms?.role || '')}</p>${contractTerms(terms)}</section>
-    <section class="card panel" id="operations"><h2>Операции</h2>${finance.ledger.length ? ledgerRows([...finance.ledger].reverse().slice(0,40)) : empty('Оклад поступит по календарю карьеры.')}</section></aside></div>`, 'life','Моя жизнь');
+    ${tabBar([['account','Счёт и контракт'],['shop','Магазин']],lifeTab,'life-tab','Моя жизнь')}
+    ${lifeTab === 'shop' ? `<div class="life-market">${groups.map(([type,label]) => `<section class="card panel life-group"><h2>${label}</h2><div class="life-items">${options[type].map(item => lifeItem(type,item,canTrain)).join('')}</div></section>`).join('')}</div>` :
+      `<div class="life-columns"><section class="card panel" id="operations"><h2>Операции</h2>${finance.ledger.length ? ledgerRows([...finance.ledger].reverse().slice(0,40)) : empty('Оклад поступит по календарю карьеры.')}</section>
+      <aside><section class="card panel"><h2>Контракт</h2><p>${safe(club(terms?.clubId || career.clubId).name)} · ${safe(terms?.role || '')}</p>${contractTerms(terms)}</section></aside></div>`}`, 'life','Моя жизнь');
 }
 
 function socialContext() {
@@ -554,6 +597,7 @@ function offersPage() {
   const enabled = canRequestLoan(career);
   const closed = ensureEconomy(career).negotiations.filter(row => row.status === 'withdrawn' && row.expires >= career.currentDate);
   const terms = getContractTerms(career);
+  const prospects = getCareerProspects(career);
   const recent = career.reports.filter(report => report.clubId === career.clubId && report.kind !== 'national').slice(-5);
   const recentMinutes = recent.reduce((total,report) => total + report.minutes, 0);
   const starts = recent.filter(report => report.started).length;
@@ -561,6 +605,10 @@ function offersPage() {
     <section class="offer-intro card panel"><div><h2>Текущий контракт</h2><p>«${safe(club(terms.clubId).name)}» · ${safe(terms.role)}</p>${contractTerms(terms)}</div>
     <div class="offer-playing-time"><span class="kicker">В ТЕКУЩЕМ КЛУБЕ</span>${recent.length ? `<strong>${recentMinutes} из ${recent.length * 90} мин.</strong><p>Последние матчи · ${starts} из ${recent.length} в старте</p>` : `<p>${roleOutlook(terms.role)}</p>`}
     ${enabled ? button('Запросить аренду','loan','secondary') : career.loanRequestedRound != null ? tag('Запрос отправлен') : ''}</div></section>
+    <section class="card panel scout-panel"><div><h2>Взгляд скаутов</h2><p>${safe(prospects.summary)}</p></div><dl>
+      <div><dt>Последние выступления</dt><dd>${prospects.minutes} мин.</dd></div>
+      <div><dt>Средняя оценка по минутам</dt><dd>${prospects.minutes ? number(prospects.rating) : '—'}</dd></div>
+    </dl></section>
     <div class="club-choices offer-choices">${offers.map((offer) => {
       const row = getNegotiation(career,offer.id);
       const effective = negotiatedOffer(career,offer);
@@ -597,6 +645,7 @@ function reportPage() {
     <section class="card panel"><div class="section-title"><h2>${safe(career.player.name)}</h2>${tag(r.minutes ? 'Оценка '+number(r.rating) : 'Не выходил на поле','rating-tag')}</div>
     ${statStrip({appearances:r.minutes > 0 ? 1 : 0, minutes:r.minutes, goals:r.goals, assists:r.assists, rating:r.rating})}</section>
     ${r.coachMessage || positive || improve ? `<section class="card panel report-review"><h2>Разбор тренера</h2><div class="report-moments">${reportHighlight(positive,'up')}${reportHighlight(improve,'down')}</div>${r.coachMessage ? `<p>${safe(r.coachMessage)}</p>` : ''}</section>` : ''}
+    ${r.medical ? `<section class="card panel medical-card"><h2>${r.medical.outcome === 'missed' ? 'Пропуск матча' : r.medical.outcome === 'relapse' ? 'Рецидив травмы' : 'Травма'}</h2><p>${safe(r.medical.name)}. Ожидаемый допуск ${fixtureDate({date:r.medical.returnDate})}.</p></section>` : ''}
     <section class="card panel"><h2>Решающие действия</h2>${descriptions.length ? `<div class="list">${descriptions.slice(0,7).map((item) => `<div class="list-row"><strong>${Math.floor(item.minute)}′</strong><span>${safe(item.text || item.label)}</span>${item.delta ? `<b class="${item.delta < 0 ? 'negative' : 'positive'}">${item.delta > 0 ? '+' : ''}${number(item.delta)}</b>` : ''}</div>`).join('')}</div>` : empty('В этом матче оценённых действий не было.')}</section>
     ${goalRows.length ? `<section class="card panel"><h2>Голы и передачи</h2><div class="list">${goalRows.map(goal => `<div class="list-row goal-row"><strong>${goal.minute}′</strong>${badge(goal.clubId,'small')}<span>${safe(goal.scorerName)}${goal.assistName ? ' · пас '+safe(goal.assistName) : ''}</span></div>`).join('')}</div></section>` : ''}
     ${r.objective ? `<section class="card panel"><div class="section-title"><h2>Задание тренера</h2>${tag(r.objective.completed ? 'Выполнено' : r.minutes ? 'Не выполнено' : 'Без игрового времени')}</div><p>${safe(r.objective.description || r.objective.title)} ${r.objective.progress != null ? ` · ${r.objective.progress}/${r.objective.target}` : ''}</p>
@@ -692,7 +741,11 @@ async function importSave(file) {
 }
 
 function syncDescriptions(form) {
-  form.querySelector('[data-description="position"]').textContent = POSITIONS.find(({id}) => id === form.elements.position.value).description;
+  const position = POSITIONS.find(({id}) => id === form.elements.position.value);
+  form.querySelector('[data-description="position"]').textContent = position.description;
+  const marker = form.querySelector('[data-position-marker]');
+  marker.dataset.role = position.id;
+  marker.textContent = position.short;
   form.querySelector('[data-description="profile"]').textContent = PROFILES.find(({id}) => id === form.elements.profile.value).description;
 }
 
@@ -854,6 +907,8 @@ app.addEventListener('click', (event) => {
       break;
     case 'choose':
       career = createCareer({...draft,leagueId:chosenLeague()?.id,clubId:id});
+      lifeTab = 'account';
+      calendarFilter = 'all';
       navigate('home');
       break;
     case 'quick':
@@ -864,6 +919,18 @@ app.addEventListener('click', (event) => {
       break;
     case 'train':
       if (train(career,id)) navigate('home', 'Подготовка сохранена: '+TRAININGS.find((item) => item.id === id).name.toLowerCase()+'.');
+      break;
+    case 'recovery':
+      if (chooseRecovery(career,id)) navigate(screen,'План восстановления сохранён.');
+      break;
+    case 'calendar-filter':
+      calendarFilter = id;
+      render();
+      break;
+    case 'life-tab':
+      lifeTab = id;
+      if (screen === 'life') render();
+      else navigate('life');
       break;
     case 'latest':
     case 'report':
@@ -890,7 +957,7 @@ app.addEventListener('click', (event) => {
       }
       break;
     case 'lesson':
-      if (ensureEconomy(career).lesson && !career.activeMatch) navigate('lesson');
+      if (ensureEconomy(career).lesson && !career.activeMatch && getMedicalStatus(career).phase !== 'injured') navigate('lesson');
       break;
     case 'goal':
       if (setSavingsGoal(career,id)) {
