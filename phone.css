@@ -1,0 +1,165 @@
+/* Off the pitch. App icons and showroom scenes are locally drawn SVG. */
+:is(.pk-launch,.pk-body) {color:var(--ink);--pk-line:#293850;--pk-blue:#a9c7ff;--pk-dim:#aebbd2;--pk-pane:#151f32;overflow-wrap:anywhere;line-height:1.4}
+:is(.pk-launch,.pk-body) :where(i,b,sup){font-style:normal}
+:is(.pk-launch,.pk-body) :is(p,small){color:var(--pk-dim);line-height:1.5}
+:is(.pk-launch,.pk-body) p{font-size:.94rem;margin:6px 0 11px}
+:is(.pk-launch,.pk-body) h1{font-size:clamp(2rem,4.2vw,3.8rem);line-height:1;letter-spacing:-.05em;font-weight:840;margin:10px 0 16px}
+:is(.pk-launch,.pk-body) h2{font-size:clamp(1.13rem,2vw,1.52rem);font-weight:770;margin:8px 0}
+:is(.pk-launch,.pk-body) button:not(.btn){color:inherit;background:transparent;border:0;padding:0;cursor:pointer}
+:is(.pk-launch,.pk-body) :is(button:active,summary:active){filter:brightness(.85)}
+:is(.pk-launch,.pk-body) sup{font-size:.73rem;line-height:1;vertical-align:middle;border-radius:20px;display:inline-grid;place-items:center;min-width:20px;height:20px;background:#ff4c6a;color:white;font-weight:760;margin-left:4px;padding:0 4px;box-shadow:0 0 0 2px #121e33}
+.pk-launch {display:grid;grid-template-columns:minmax(336px,.9fr) minmax(0,1.2fr);align-items:center;gap:clamp(20px,4.7vw,72px);max-width:1020px;margin:auto;padding-block:6px;background:radial-gradient(ellipse at 29% 42%,#18304f 0,transparent 58%)}
+.pk-launch>* {min-width:0}
+.pk-device {width:min(100%,372px);margin:auto;border-radius:48px;box-shadow:0 0 0 2px #77849b,0 1px 0 4px #202d41,0 24px 70px #01061388;position:relative;text-align:center;padding:17px 13px 10px;overflow:hidden;border:8px solid #030813;background:linear-gradient(165deg,#172e4a77,#18244544 30%,#061023ac 69%,#02091aff),url('./assets/kickoff-night.webp') 66% center/cover;color:#fff}
+.pk-device header{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:750;margin:0 8px}
+.pk-speaker{position:absolute;background:#02040c;border-radius:20px;top:10px;width:28%;height:23px;left:36%}
+.pk-device>time{display:block;font-size:4.65rem;line-height:1.02;letter-spacing:-.075em;font-weight:650;margin-top:27px;font-variant-numeric:tabular-nums;text-shadow:0 3px 25px #0f1730}
+.pk-device>p{color:#fff;font-size:.95rem;text-transform:capitalize;font-weight:600;margin:0 0 30px}
+.pk-apps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 3px}
+.pk-apps button{display:grid;justify-items:center;gap:6px;min-width:0}
+.pk-apps i{display:grid;place-items:center;position:relative;width:clamp(46px,4.85vw,54px);aspect-ratio:1;border-radius:25%;background:linear-gradient(150deg,#ffffff38,transparent 54%,#08142f26),var(--app);box-shadow:inset 0 1px 0 #ffffff6b,0 3px 7px #03102242}
+.pk-apps i svg{width:55%;height:55%}
+.pk-apps sup{position:absolute;right:-5px;top:-4px;box-shadow:none}
+.pk-apps button span{font-size:clamp(.59rem,.9vw,.71rem);font-weight:670;text-shadow:0 1px 3px #010512;line-height:1.15}
+.pk-launch .pk-bank-shortcut{display:flex;align-items:center;gap:9px;padding:14px 15px;border-radius:19px;margin:27px auto 17px;width:100%;background:#c9e6ff25;border:1px solid #e6f4ff24;font-size:1.05rem}
+.pk-bank-shortcut span{margin-left:auto;font-size:.79rem;opacity:.78}
+.pk-grip{width:38%;height:5px;border-radius:8px;background:#f8fbff;margin:auto}
+.pk-kicker{font-size:.72rem;font-weight:800;letter-spacing:.14em;line-height:1.6;color:var(--pk-blue)}
+.pk-launch .pk-next{display:grid;position:relative;overflow:hidden;width:100%;border-radius:18px;padding:24px min(35%,190px) 25px 22px;background:linear-gradient(100deg,#101d39ac,#17294b22),repeating-linear-gradient(128deg,#40659040 0 31px,transparent 31px 58px),var(--identity);text-align:left;color:#fff;text-shadow:0 1px 8px #0006;isolation:isolate}
+.pk-next span{font-size:.81rem;font-weight:720}
+.pk-next b{display:block;font-size:clamp(1.35rem,2.4vw,2.2rem);letter-spacing:-.035em;font-weight:830;line-height:1.05;margin:8px 0}
+.pk-next small{color:#fff;font-size:.84rem}
+.pk-next svg{position:absolute;right:-6%;top:5%;width:48%;height:130%;z-index:-1}
+.pk-section{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:10px 0;flex-wrap:wrap}
+.pk-launch .pk-mini{color:var(--pk-blue);width:44px;height:44px;display:grid;place-items:center}
+.pk-launch .pk-alert{display:flex;align-items:center;width:100%;text-align:left;gap:12px;padding:14px 0;border-top:1px solid var(--pk-line);color:#fff}
+.pk-alert i{color:var(--pk-blue);width:42px;height:42px;background:#25344e;display:grid;place-items:center;border-radius:13px;flex-shrink:0}
+.pk-alert span{flex:1;min-width:0}
+.pk-alert small{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.pk-alert time{font-size:.8rem;color:var(--pk-dim)}
+.pk-tabs{display:flex;flex-wrap:wrap;gap:4px;align-items:center;border-bottom:1px solid var(--pk-line);margin-bottom:20px;padding-bottom:10px}
+.pk-tabs button:not(.btn), .pk-currencies button:not(.btn){min-height:42px;min-width:42px;display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:8px 13px;font-size:.9rem;font-weight:700;color:var(--pk-dim);border-radius:10px}
+.pk-body button[aria-pressed=true]:not(.btn){background:#d6ff5e;color:#132112}
+.pk-tabs .pk-back:not(.btn){color:var(--pk-blue);padding-left:0;margin-right:auto}
+.pk-currencies{display:flex;gap:4px;align-items:center;background:var(--pk-pane);border:1px solid var(--pk-line);padding:3px;border-radius:12px}
+.pk-currencies small{font-weight:690;margin:0 5px}
+.pk-currencies button:not(.btn){font-size:1.12rem}
+.pk-finance,.pk-social {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(288px,1fr);align-items:start;gap:clamp(15px,2.2vw,30px)}
+.pk-wallet{background:radial-gradient(ellipse at 0% 100%,#26549b,transparent 59%),repeating-radial-gradient(ellipse at 120% 126%,transparent 0 8px,#c3eeff26 8.5px 9px),linear-gradient(112deg,#183d85,#187ca5);border:1px solid #5096e5;box-shadow:0 15px 25px #01091642;border-radius:22px;padding:18px 24px 20px;margin-bottom:22px}
+.pk-wallet .pk-section{margin:0 0 19px;font-size:.8rem;letter-spacing:.15em}
+.pk-sum{letter-spacing:-.045em;font-size:clamp(2rem,3.5vw,3.1rem);font-weight:830;line-height:1.07}
+.pk-wallet p{color:#c8e3ff;font-weight:650}
+.pk-flows{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;margin-top:27px;padding-top:14px;border-top:1px solid #cee4ff40}
+.pk-flows span{font-size:.79rem;font-weight:640}
+.pk-ledger {max-height:490px;overflow:auto}
+.pk-ledger>div{display:grid;grid-template-columns:54px minmax(0,1fr) auto;align-items:center;gap:10px;padding-block:14px;border-top:1px solid var(--pk-line);font-weight:650;font-size:.91rem}
+.pk-ledger time,.pk-ledger small{color:var(--pk-dim);font-size:.75rem;line-height:1.32}
+.pk-ledger small{display:block}
+.pk-ledger .plus {color:#81ecc6}
+.pk-ledger .minus {color:#ffb6aa}
+.pk-block,.pk-product,.pk-post,.pk-brand,.pk-profile,.pk-scout,.pk-assets article{background:var(--pk-pane);border-radius:17px;padding:clamp(14px,1.6vw,23px);border:1px solid var(--pk-line);margin:0 0 15px}
+.pk-pair{display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:30px;font-size:.91rem}
+.pk-pair span{color:var(--pk-dim)}
+.pk-block progress{width:100%;height:10px;accent-color:var(--lime)}
+.pk-body summary{cursor:pointer;min-height:40px;padding-top:9px;font-weight:710;color:var(--pk-blue)}
+.pk-block details>.btn{margin-bottom:7px;display:flex;width:100%;justify-content:space-between}
+.pk-market {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:16px;margin-bottom:25px}
+.pk-product {display:flex;flex-direction:column;overflow:hidden;padding:0;margin:0}
+.pk-product-body{display:flex;flex-direction:column;flex:1;padding:16px;gap:5px}
+.pk-product h3,.pk-assets h3{margin:0;font-size:1.22rem;letter-spacing:-.02em}
+.pk-product p{flex:1;margin:0 0 10px;font-size:.89rem}
+.pk-product .btn,.pk-owned{margin-top:7px;min-height:43px;display:grid;place-items:center}
+.pk-body .store-art{width:100%;display:block;height:auto}
+.pk-price{display:flex;justify-content:space-between;align-items:baseline;gap:4px;flex-wrap:wrap}
+.pk-price b{font-size:1.17rem}
+.pk-price span{font-size:.77rem;font-weight:650;color:var(--pk-blue)}
+.pk-owned{color:var(--lime);font-weight:780;background:#28394c;border-radius:10px}
+.pk-assets article,.pk-scout{display:flex;gap:22px;align-items:center}
+.pk-assets article{overflow:hidden;padding:0}
+.pk-assets article>div{padding-block:12px}
+.pk-assets .store-art{max-width:38%}
+.pk-assets h3{font-size:1.35rem;margin:6px 0}
+.pk-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pk-scout {justify-content:space-between}
+.pk-scout .btn{flex-shrink:0}
+.pk-brand{display:flex;flex-direction:column;gap:8px;background:linear-gradient(150deg,#233962,#12223a)}
+.pk-brand p{flex:1}
+.pk-brand strong{font-size:1.8rem;color:var(--lime)}
+.pk-body .pk-pulse{display:flex;align-items:center;gap:14px;font-style:italic;letter-spacing:-.06em}
+.pk-pulse svg{width:45px;height:45px;padding:8px;border-radius:14px;color:#fff;background:linear-gradient(140deg,#a340df,#ff6058)}
+.pk-social>*{min-width:0}
+.pk-author,.pk-engagement,.pk-dialog,.pk-player,.pk-metrics{display:flex;gap:12px;align-items:center}
+.pk-dialog i,.pk-stories i,.pk-author i,.pk-player .athlete-art{display:grid;place-items:center;flex:none;width:50px;height:50px;border-radius:50%;background:linear-gradient(135deg,#4553bf,#162943);font-size:.92rem;font-weight:840;overflow:hidden}
+.pk-author .athlete-art{width:100%;height:100%}
+.pk-author details,.pk-dialog>div{flex:1}
+.pk-author details summary{list-style:none;padding:0;min-height:0;color:#e5f1ff}
+.pk-author small{display:block;font-weight:500;font-size:.81rem}
+.pk-author summary:hover{color:var(--lime)}
+.pk-body .pk-small:not(.btn),.pk-engagement button:not(.btn){color:var(--pk-blue);font-weight:750;font-size:.85rem;min-height:41px;padding:8px 11px;background:#26344e;border-radius:10px;display:inline-flex;align-items:center;gap:7px}
+.pk-body .pk-small[aria-pressed=true]:not(.btn){color:#c7e972}
+.pk-engagement button[aria-pressed=true]:not(.btn){color:#f382af}
+.pk-engagement svg{width:18px;height:18px}
+.pk-engagement small{margin-left:auto}
+.pk-engagement{margin:14px 0 0;flex-wrap:wrap}
+.pk-post>p{margin:16px 0;color:#eff4fc;font-size:1rem}
+.pk-post .store-art{border-radius:12px}
+.pk-reason,.pk-comments{margin:12px 0 0;border-radius:10px;padding:12px 14px;background:#203048;color:#c5dafe;line-height:1.55;font-size:.91rem}
+.pk-comments{background:#0d1828}
+.pk-comments p{margin:0;font-size:.86rem}
+.pk-comments p+p{margin-top:7px}
+.pk-comments b{color:#d4e5fc}
+.pk-player .athlete-art{width:70px;height:70px;background:var(--identity)}
+.pk-player h2{margin:0}
+.pk-metrics{justify-content:space-between;margin:16px 0;border-top:1px solid var(--pk-line);padding:14px 0 0;color:#b9cbdf;line-height:1.45;font-size:.87rem}
+.pk-metrics b{display:block;color:white;font-size:1.1rem}
+.pk-profile>.btn{width:100%}
+.pk-profile{background:linear-gradient(112deg,var(--pk-pane) 25%,#21395c)}
+.pk-body .pk-stories{margin:0 0 16px;display:flex;max-width:100%;overflow:auto;gap:8px;align-items:flex-start}
+.pk-stories details{flex:none;text-align:center}
+.pk-stories summary{list-style:none;width:88px;padding:4px 0}
+.pk-stories summary i{margin:0 auto 5px;outline:2px solid #ed7275;outline-offset:2px}
+.pk-stories summary small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.73rem}
+.pk-stories details[open]{max-width:100%;padding:14px;text-align:left;background:#1a2c46;border-radius:16px}
+.pk-training{min-height:125px;display:flex;align-items:center;justify-content:center;gap:24px;background:linear-gradient(135deg,#3b805e,#243052);border-radius:16px;font-size:2rem;color:var(--lime)}
+.pk-training .athlete-art{width:100px;height:auto}
+.pk-messages{max-width:840px;margin:auto}
+.pk-messages article{padding:18px;margin-bottom:16px;border:1px solid var(--pk-line);border-radius:22px;background:#101b2c}
+.pk-dialog{align-items:flex-start}
+.pk-dialog div{background:#243651;padding:15px 20px;border-radius:3px 19px 19px 19px}
+.pk-dialog div p{color:#f1f6fc;margin-bottom:0}
+.pk-dialog b{color:#b4d2ff}
+.pk-messages .pk-actions{justify-content:flex-end;margin-top:12px}
+.pk-self{margin:12px 0 6px auto;width:fit-content;background:#cbf67a;color:#102025;font-weight:750;padding:12px 15px;border-radius:14px 14px 3px 14px}
+.pk-paper{background:#f5f4ed;color:#151c27;max-width:1010px;margin:auto;padding:clamp(16px,3vw,37px);border-radius:6px;box-shadow:0 12px 35px #02061344}
+.pk-paper header{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:14px;border-bottom:5px solid #1f222f;padding-bottom:10px;margin-bottom:16px}
+.pk-paper header b{font-size:clamp(2rem,4.5vw,4.6rem);font-weight:1000;font-style:italic;line-height:1;color:#ab2e2e;letter-spacing:-.05em}
+.pk-body .pk-paper .pk-kicker{color:#9e3b2b}
+.pk-body .pk-paper h2{font-family:Georgia,serif;font-size:clamp(1.7rem,3.8vw,3rem);line-height:1.1;margin:.3em 0 .45em}
+.pk-paper section{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px}
+.pk-paper aside{padding-left:22px;border-left:1px solid #b1b1a6}
+.pk-body .pk-paper p{color:#414655;font-family:Georgia,serif;font-size:1rem}
+.pk-paper .pk-pair{border-bottom:1px dotted #b1b1a6;gap:9px;font-size:.84rem}
+.pk-paper h3{margin:12px 0 3px;font-size:1.1rem}
+.pk-paper .btn{margin-top:14px}
+.pk-cover{margin:7px 0 18px;padding:18px 22px;background:repeating-linear-gradient(90deg,#2c5948 0 50px,#295440 50px 100px);color:white;font-size:1.25rem}
+.pk-body .pk-cover p{color:#e5fff3}
+@media (max-width:760px){
+ .pk-launch,.pk-finance,.pk-social,.pk-paper section{grid-template-columns:minmax(0,1fr)}
+ .pk-launch{margin-top:15px}
+ .pk-paper aside{padding-left:0;border-left:none}
+ .pk-device{padding-inline:10px}
+ .pk-apps button span{font-size:.6rem}
+ .pk-social>aside{order:-1}
+ .pk-social>aside>.pk-profile:has(.btn){display:none}
+ .pk-body .pk-section,.pk-body .pk-scout,.pk-assets article{flex-wrap:wrap}
+ .pk-body .pk-assets .store-art{max-width:none}
+ .pk-assets article>div{padding:0 15px 14px}
+ .pk-tabs{margin-top:8px;gap:2px}
+ .pk-tabs button:not(.btn){font-size:.76rem;padding-inline:8px}
+ .pk-author,.pk-post .pk-engagement,.pk-player,.pk-dialog{gap:7px}
+ .pk-author i,.pk-dialog i{width:36px;height:36px}
+ .pk-body .pk-small:not(.btn){font-size:.76rem;padding-inline:7px}
+ .pk-dialog div{padding:12px}
+ .pk-dialog div p{font-size:.9rem}
+ .pk-bank-shortcut span{font-size:.69rem}
+}

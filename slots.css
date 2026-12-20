@@ -1,0 +1,14 @@
+.career-vault{color:#f4f8ff;background:#0d192c;border:1px solid #293d59;border-radius:22px;max-height:87dvh;overflow:auto;width:min(94vw,730px);margin:auto;padding:clamp(14px,3vw,26px);box-shadow:0 20px 85px #0009}
+.career-vault::backdrop{background:#020a17c9;backdrop-filter:blur(8px)}
+.career-vault header,.career-vault article,.archive-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.archive-controls{padding:10px 0 18px}
+.career-vault article{padding:20px 0;border-top:1px solid #ffffff24}
+.career-vault h2,.career-vault h3{margin:5px 0;font-weight:840;overflow-wrap:anywhere}
+.career-vault h2{font-size:clamp(22px,3vw,32px)}
+.career-vault h3{font-size:20px}
+.career-vault p{font-size:14px;color:#c1d0e7;line-height:1.55}
+.career-vault small{font-weight:750;color:#c5f47c;overflow-wrap:anywhere}
+.career-vault article div,.archive-controls input{flex:1 1 270px;min-width:0}
+.career-vault article p{margin:0}
+.career-vault input{font-size:16px;background:#1a2a41;border-radius:12px;min-height:48px;color:inherit;padding:0 14px;border:1px solid #3c506a}
+.career-vault .ghost{color:#ffb1a6;background:none;padding:0 8px}

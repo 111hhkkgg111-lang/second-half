@@ -1,4 +1,4 @@
-import { creditFinance } from './economy.js';
+import { creditFinance, CARS } from './economy.js';
 
 const PLAYER_ID = 'career-player';
 const DAY = 86_400_000;
@@ -14,9 +14,13 @@ const TONE = Object.freeze({
   bold: 'Пообещать конкретный вклад',
   grateful: 'Поблагодарить клуб',
   ambitious: 'Рассказать о целях',
+  modest:'Поделиться радостью',
+  show:'Похвастаться',
+  challenge:'Пообещать повторить',
+  thankful:'Отметить партнёра',
 });
 const COMPETITION = {
-  league: 'чемпионат',
+  league: 'чемпионат', youth:'молодёжный турнир',
   cup: 'национальный кубок',
   continental: 'континентальный турнир',
   national: 'матч сборной',
@@ -32,6 +36,22 @@ const BRANDS = Object.freeze({
   local: {
     id: 'local', brand: 'Линия района', amount: 640, days: 28,
     obligation: 'Проведи тренировку или выйди на поле, затем опубликуй одну маркированную запись о подготовке.',
+  },
+  auto: {
+    id:'auto',brand:'Городской круг',amount:1450,days:21,category:'Автомобили',
+    obligation:'Сохрани машину до публикации и сыграй за команду. Один пост о поездке на матч.',
+  },
+  gear: {
+    id:'gear',brand:'Точный шаг',amount:970,days:28,category:'Экипировка',
+    obligation:'Надень купленные бутсы, сыграй матч в них и сделай публикацию с экипировкой.',
+  },
+  watch: {
+    id:'watch',brand:'Хрона',amount:3300,days:35,category:'Часы',
+    obligation:'Выход в стартовом составе и одна публикация о режиме в день матча.',
+  },
+  nutrition: {
+    id:'nutrition',brand:'Зёрна',amount:2050,days:42,category:'Питание',
+    obligation:'Сыграй матч с действующим планом питания от диетолога и расскажи о своём режиме.',
   },
   season: {
     id: 'season', brand: 'Северный темп', amount: 2600, days: 35,
@@ -110,7 +130,16 @@ export function initSocial(career) {
     social.notifications = social.notifications !== false;
     social.sequence = trimCount(social.sequence, 0, 0, 1_000_000);
     social.lastRead = trimCount(social.lastRead, 0, 0, social.sequence);
+    const priorRead = social.read || {};
+    social.read = Object.fromEntries(['feed','inbox','sponsors'].map(key=>[key,trimCount(priorRead[key],social.lastRead,0,social.sequence)]));
+    social.following = [...new Set(cleanCollection(social.following, name=>typeof name==='string'))].slice(-50);
+    social.history = cleanCollection(social.history, row=>row && isoDay(row.date) && Number.isFinite(row.total)).slice(-90);
     social.posts = cleanCollection(social.posts, item => hasIdentity(item) && typeof item.body === 'string' && isoDay(item.date)).slice(0, LIMIT_POSTS);
+    for (const post of social.posts) {
+      post.comments = cleanCollection(post.comments, c=>c && typeof c.body==='string');
+      post.reactions = trimCount(post.reactions,0,0,1e8);
+      post.views = trimCount(post.views,post.reactions*4+10,0,1e9);
+    }
     social.inbox = cleanCollection(social.inbox, item => hasIdentity(item) && typeof item.body === 'string'
       && Array.isArray(item.options) && isoDay(item.date)).slice(0, LIMIT_MESSAGES);
     social.sponsors = cleanCollection(social.sponsors, item => hasIdentity(item) && Object.hasOwn(BRANDS, item.id)
@@ -141,6 +170,11 @@ function nextSequence(social) {
 function addPost(social, post) {
   if (social.posts.some(item => item.id === post.id)) return null;
   const entry = { liked: false, reactions: 0, comments: [], ...post, sequence: nextSequence(social) };
+  entry.views = Math.max(entry.reactions*3,Math.round(social.followers*(entry.kind==='player'?.75:.45))) + entry.sequence%29;
+  if (entry.followerDelta || !social.history.length) {
+    social.history.push({date:entry.date,total:social.followers});
+    social.history = social.history.slice(-90);
+  }
   social.posts.unshift(entry);
   if (social.posts.length > LIMIT_POSTS) social.posts.length = LIMIT_POSTS;
   return entry;
@@ -162,7 +196,11 @@ function countInfluence(social, amount) {
 
 function expireSponsors(social, date) {
   for (const offer of social.sponsors) {
-    if (offer.deadline < date && ['active', 'offered'].includes(offer.status)) offer.status = 'expired';
+    if (offer.deadline < date && ['active', 'offered'].includes(offer.status)) {
+      if (offer.status==='active') addMessage(social,{
+        id:'expired:'+offer.id,author:offer.brand,kind:'brand',date,body:'Срок кампании вышел. Публикация не появилась вовремя, оплата отменена.', options:[] });
+      offer.status = 'expired';
+    }
   }
 }
 
@@ -175,13 +213,18 @@ function brandOffer(social, id, date) {
   });
 }
 
-function updateSponsorTasks(social, date, kind, evidence) {
+function updateSponsorTasks(social, date, kind, evidence, career) {
   expireSponsors(social, date);
   for (const offer of social.sponsors) {
-    const eligible = kind === 'played' || (kind === 'training' && offer.id === 'local');
+    const eligible = (kind==='played' && (offer.id !== 'auto'||career.finance?.activeCar)
+      && (offer.id!=='gear'||career.finance?.equippedBoots) && (offer.id!=='watch'||social.latestMatch?.started)
+      && (offer.id!=='nutrition'||career.finance?.services?.diet>=date))
+      || (kind==='training' && offer.id==='local');
     if (eligible && offer.status === 'active' && !offer.ready && date >= offer.acceptedAt) {
       offer.ready = true;
       offer.evidence = evidence;
+      if (offer.id==='auto') offer.car = career.finance.activeCar;
+      if (offer.id==='gear') offer.boots = career.finance.equippedBoots;
     }
   }
 }
@@ -352,10 +395,20 @@ function matchPost(career, social, match, firstAppearance) {
 function matchMessages(career, social, match) {
   if (match.contribution && !social.inbox.some(item => item.id === 'press-interview')) {
     addMessage(social, {
-      id:'press-interview', kind:'press', author:'Корреспондент «Футбольного двора»', date:match.date,
+      id:'press-interview', subject:match, kind:'press', author:'Корреспондент «Футбольного двора»', date:match.date,
       body: `Есть минутка для интервью? Хочу спросить про эпизод на ${match.contribution.minute}-й минуте против «${match.opponentName}».`,
       options: [{ id:'talk', label:'Дать комментарий' }, { id:'pass', label:'Отказаться от интервью' }],
     });
+  }
+  if (match.participant && !social.inbox.some(msg=>msg.kind==='family') && once(social,'family-welcome')) {
+    addMessage(social,{id:'home:'+match.id,kind:'family',author:'Семья',date:match.date,
+      body:'Мы видели твою игру с «'+match.opponentName+'». Заедешь на ужин? Можно остаться дома и выспаться или поработать на базе.',
+      options:[{id:'dinner',label:'Побыть с семьёй'},{id:'study',label:'Разобрать игру с тренером'}]});
+  }
+  if (match.kind!=='national' && match.participant && match.rating<5.9 && once(social,'coach:'+career.season+':'+career.clubId)) {
+    addMessage(social,{id:'coach:'+match.id,kind:'coach',author:'Главный тренер',date:match.date,
+      body:'Против «'+match.opponentName+'» было тяжело. Давай договоримся о следующей игре. Готов выполнить моё задание?',
+      options:[{id:'task',label:'Обещаю выполнить'},{id:'reset',label:'Сначала верну форму'}]});
   }
   const appearances = (career.reports || []).filter(report => report.clubId === career.clubId).slice(-3);
   if (appearances.length >= 2 && appearances.filter(report => report.minutes < 25).length >= 2 && !career.loan) {
@@ -376,6 +429,23 @@ function matchMessages(career, social, match) {
   }
 }
 
+function settleResponses(career,social,match) {
+  for (const item of social.inbox.filter(msg=>msg.pending && msg.repliedAfter!==match.id)) {
+    if (item.pending==='task' && (!match.participant || match.kind==='national')) continue;
+    if (item.pending==='task' && item.clubId!==career.clubId) {
+      item.pending=null;
+      continue;
+    }
+    const p = item.pending;
+    item.pending=null;
+    const change = p==='dinner' ? 0 : p==='study' ? (match.participant ? 1:0) : match.objective ? 3 : -2;
+    const trust = updateTrust(career,change);
+    const reason = p==='dinner' ? 'Спасибо, что заехал. Надеемся, ужин помог восстановиться перед матчем.' :
+      p==='study' ? 'Хорошо, что нашёл время на разбор игры.' : match.objective ? 'Ты сдержал слово и выполнил задание.' : 'Мы договаривались о задании. На этот раз оно не выполнено.';
+    addMessage(social,{id:'reply:'+item.id,kind:p==='dinner'?'family':'coach',author:p==='dinner'?'Семья':'Главный тренер',date:match.date,
+      body:reason+' Игра с «'+match.opponentName+'» завершилась '+match.ownScore+':'+match.opponentScore+'.'+(trust?' Доверие '+(trust>0?'+':'')+trust+'.':''),options:[]});
+  }
+}
 function settlePromises(social, match, report) {
   for (const promise of social.promises) {
     if (promise.published) continue;
@@ -414,8 +484,15 @@ export function recordSocialMatch(career, report, context = {}) {
   const firstAppearance = context.firstAppearance ?? (match.participant
     && !(career.reports || []).some(row => row.fixtureId !== report.fixtureId && row.minutes > 0));
   expireSponsors(social, match.date);
-  if (match.participant) updateSponsorTasks(social, match.date, 'played', `Матч с «${match.opponentName}» · ${match.minutes} мин.`);
+  if (match.participant) updateSponsorTasks(social, match.date, 'played', `Матч с «${match.opponentName}» · ${match.minutes} мин.`,career);
+  settleResponses(career,social,match);
   matchPost(career, social, match, firstAppearance);
+  if (match.participant && match.kind!=='youth') {
+    if (career.finance?.activeCar && social.followers>=65) brandOffer(social,'auto',match.date);
+    if (career.finance?.inventory?.length && social.followers>=80) brandOffer(social,'gear',match.date);
+    if (social.followers>=290) brandOffer(social,'nutrition',match.date);
+    if (social.followers>=900) brandOffer(social,'watch',match.date);
+  }
   matchMessages(career, social, match);
   settlePromises(social, match, report);
 
@@ -437,7 +514,8 @@ export function recordSocialEvent(career, event) {
   const date = isoDay(event.date) || careerDate(career);
   if (event.type === 'training') {
     if (!['rest','coach-talk'].includes(event.trainingId)) {
-      updateSponsorTasks(social, date, 'training', event.text || 'Подготовка к туру');
+      updateSponsorTasks(social, date, 'training', event.text || 'Подготовка к туру',career);
+      social.lastTraining = {date,id:event.id,text:event.text || 'Подготовка к туру'};
     }
     return null;
   }
@@ -458,18 +536,24 @@ export function recordSocialEvent(career, event) {
   const playerName = career.player.name;
   let post;
   switch (event.type) {
+    case 'academy':
+      post = {author:newClub || 'Академия',kind:'club',role:'Молодёжная команда',
+        body:'Добро пожаловать в молодёжную команду, '+playerName+'! Впереди борьба за место во взрослом составе.',reactions:7};
+      break;
     case 'signing':
       post = { author:newClub || 'Клуб', kind:'club', role:'Клуб',
         body:`Первый профессиональный контракт подписан. Добро пожаловать, ${playerName}!`, reactions:19 };
       break;
     case 'transfer':
     case 'loan':
+      social.lastTransfer={id:event.id,date,club:newClub,previous};
       post = { author:newClub || 'Футбольный двор', kind:'club', role:'Клуб',
         body:`${playerName} ${event.type === 'loan' ? 'присоединился на правах аренды' : 'перешёл в новую команду'}${previous ? ' из клуба «' + previous + '»' : ''}.${event.text ? ' ' + event.text : ''}`,
         reactions:48, followerDelta:countInfluence(social, event.type === 'loan' ? 26 : 38),
         reason:'Часть болельщиков новой команды подписалась после объявления.' };
       break;
     case 'callup':
+      addMessage(social,{id:'national:'+event.id,date,author:teamName || 'Сборная',kind:'national',body:'Ты в заявке. Для уточнения даты открой календарь.',options:[]});
       post = { author:teamName || 'Сборная', kind:'club', role:'Сборная',
         body:event.text || `${playerName} получил вызов${teamName ? ' · ' + teamName : ''}.`,
         reactions:79, followerDelta:countInfluence(social, 65), reason:'Объявление сборной вышло за пределы клубной аудитории.' };
@@ -518,10 +602,15 @@ export function getComposer(career, context) {
       'Следующая игра против «' + upcoming.opponent + '».',
       upcoming.derby ? ['focused','ambitious','bold'] : ['focused','ambitious'], 'before:' + upcoming.id));
   }
+  const car = career.finance?.lastPurchase;
+  const model = car && CARS.find(item=>item.id===car.id);
+  if (model) choices.push(choice('car','Новый автомобиль',model.title+' · активная публикация о недавней покупке.',['modest','show'],'car:'+car.id+':'+car.date));
+  if (social.lastTraining) choices.push(choice('training','С тренировочной базы',social.lastTraining.text,['modest','ambitious'],'training:'+social.lastTraining.id));
+  if (social.lastTransfer) choices.push(choice('move','Новый клуб','Первые слова после перехода в «'+social.lastTransfer.club+'».',['grateful','ambitious'],'move:'+social.lastTransfer.id));
   const interview = social.inbox.find(message => message.kind === 'press' && message.choiceId === 'talk');
-  if (interview && latest?.participant) {
+  if (interview && interview.subject?.participant) {
     choices.unshift(choice('interview','Интервью', 'Ответ «Футбольному двору» о сыгранном эпизоде.',
-      latest.turnoverText ? ['calm','reflect'] : ['calm','support'], 'interview:' + interview.id));
+      interview.subject.turnoverText ? ['calm','reflect','reply'] : ['calm','support','celebrate'], 'interview:' + interview.id));
   }
   return choices.filter(item => !social.publishedKeys.includes(item.key));
 }
@@ -541,7 +630,22 @@ function updateTrust(career, delta) {
 }
 
 function writingFor(career, item, toneId, context) {
-  const match = career.social.latestMatch;
+  const social=career.social;
+  const match = item.id==='interview' ? social.inbox.find(msg => msg.id===item.key.slice(10))?.subject : social.latestMatch;
+  if (item.id==='car') {
+    const model = CARS.find(row=> row.id===career.finance.lastPurchase.id);
+    const show = toneId==='show';
+    const recentLoss=match?.status==='loss' && addDays(match.date,7)>=careerDate(career);
+    const backlash=show&&recentLoss;
+    return {body:(show?'Пусть все видят мою новую машину. ':'Первая поездка на базу за рулём ')+model.title+(show?'!':'. Спасибо семье за поддержку!'),
+      car:model.id, gain:backlash ? -12 : (show?9:5)+Math.round(Math.sqrt(model.price/250)), trust:backlash ? -2:0,
+      reactions:show?44:23,comments:[{author:'Домашний сектор',body:backlash?'После проигрыша «'+match.opponentName+'» хочется увидеть работу на поле.':'Будь аккуратнее на дорогах!'}],
+      reason:backlash?'Хвастовство после поражения разозлило болельщиков и тренера.':'Фото новой машины заметили читатели.'};
+  }
+  if (item.id==='training') return {body:'Сегодня на базе — '+social.lastTraining.text.toLowerCase()+'. '+(toneId==='modest'?'Шаг за шагом.':'Буду готов к следующему туру!'),
+    gain:toneId==='modest'?2:4,reactions:15,reason:'Болельщики следят за подготовкой к туру.',training:true};
+  if (item.id==='move') return {body:'Мой новый клуб — «'+social.lastTransfer.club+'». '+(toneId==='grateful'?'Спасибо всем, кто был рядом в «'+social.lastTransfer.previous+'».':'Готов бороться за место в старте!'),
+    gain:toneId==='grateful'?10:14,reactions:34,reason:'Тебя читают болельщики новой команды.'};
   if (item.id === 'signing') {
     return toneId === 'grateful'
       ? {body:'Первый контракт. Спасибо всем, кто был рядом. Теперь моя работа начинается на тренировочной базе.',
@@ -622,7 +726,7 @@ export function publishPost(career, occasionId, toneId, context) {
   const trust = social.latestMatch?.kind === 'national' ? 0 : updateTrust(career, draft.trust);
   const post = addPost(social, {
     id:'player:' + choice.key,kind:'player',author:career.player.name,role:'Моя запись',date:careerDate(career),
-    body:draft.body,reactions:draft.reactions,comments:draft.comments,followerDelta:delta,trustDelta:trust,reason:draft.reason,
+    body:draft.body,reactions:draft.reactions,comments:draft.comments||[],car:draft.car,training:draft.training,followerDelta:delta,trustDelta:trust,reason:draft.reason,
   });
   social.publishedKeys.push(choice.key);
   return { ok:true,post,message:'Запись опубликована. ' + draft.reason };
@@ -634,17 +738,45 @@ export function getSocial(career) {
   return social;
 }
 
-export function getSocialUnread(career) {
+export function unreadByApp(career) {
   const social = initSocial(career);
-  if (!social.notifications) return 0;
-  return [...social.posts,...social.inbox,...social.sponsors].filter(item => item.sequence > social.lastRead).length;
+  const unread = (key,list) => social.notifications ? list.filter(item=>item.sequence>social.read[key]).length : 0;
+  return {feed:unread('feed',social.posts), inbox:unread('inbox',social.inbox), sponsors:unread('sponsors',social.sponsors)};
+}
+export function getSocialUnread(career) {
+  return Object.values(unreadByApp(career)).reduce((sum,value)=>sum+value,0);
 }
 
-export function markSocialRead(career) {
-  const social = initSocial(career);
-  if (social.lastRead === social.sequence) return false;
-  social.lastRead = social.sequence;
+export function markSocialRead(career,tab) {
+  const social=initSocial(career);
+  const pages = tab ? [tab] : ['feed','inbox','sponsors'];
+  let changed=false;
+  for (const page of pages) if (Object.hasOwn(social.read,page)&&social.read[page]!==social.sequence) {
+    social.read[page]=social.sequence;
+    changed=true;
+  }
+  social.lastRead=Math.min(...Object.values(social.read));
+  return changed;
+}
+
+export function toggleFollowing(career,index) {
+  const state=initSocial(career);
+  const name=state.posts[index]?.author;
+  if (!name || name===career.player.name) return false;
+  if (state.following.includes(name)) state.following=state.following.filter(person=>person!==name);
+  else state.following=[...state.following,name].slice(-50);
   return true;
+}
+
+export function repost(career,index) {
+  const state=initSocial(career);
+  const original=state.posts[index];
+  if (!original || original.shared || original.author===career.player.name) return false;
+  const post=addPost(state,{id:'share:'+original.id,date:careerDate(career),kind:'player',author:career.player.name,
+    body:'Поделился записью · '+original.author+' — '+original.body,reactions:Math.round(original.reactions*.12),
+    reason:'Запись появилась в твоём профиле.'});
+  original.shared=Boolean(post);
+  return Boolean(post);
 }
 
 export function toggleSocialNotifications(career) {
@@ -697,8 +829,18 @@ export function replyToMessage(career, id, choiceId) {
     loan:['Агент проверит возможность аренды и доступные окна.','request-loan'],
     stay:['Агент принял твоё решение остаться.'],
     review:['Разбор эпизода помог показать тренерскому штабу, что ты готов учиться.'],
+    dinner:['Семейный ужин вошёл в планы. Усталость снизилась на 4.'],
+    study:['Вечером разберёшь эпизоды на базе. Усталость +2.'],
+    task:['Тренер ждёт выполнения задания при ближайшем выходе.'],
     reset:['Ответ принят. Следующая игра даст возможность вернуться к работе.'],
   };
+  if (['task','dinner','study'].includes(choiceId)) {
+    if (career.activeMatch) return {ok:false,message:'Вернись к переписке после матча.'};
+    message.pending=choiceId;
+    message.repliedAfter=career.social.latestMatch?.id;
+    message.clubId=career.clubId;
+    if (choiceId!=='task') career.fatigue=Math.max(0,Math.min(100,career.fatigue+(choiceId==='dinner'?-4:2)));
+  }
   const response = Object.hasOwn(outcomes, choiceId) ? outcomes[choiceId] : null;
   if (!response) return { ok:false,message:'Такой ответ недоступен.' };
   const trust = choiceId === 'review' && message.kind === 'captain' ? updateTrust(career, 1) : 0;
@@ -713,6 +855,7 @@ export function decideSponsor(career, sponsorId, accept) {
   const social = getSocial(career);
   const sponsor = social.sponsors.find(entry => entry.id === sponsorId);
   if (!sponsor || sponsor.status !== 'offered') return { ok:false,message:'Это предложение больше недоступно.' };
+  if (accept && social.sponsors.some(item => item.status==='active')) return {ok:false,message:'Сначала заверши действующий эксклюзивный контракт.'};
   sponsor.status = accept ? 'active' : 'declined';
   sponsor.acceptedAt = accept ? careerDate(career) : null;
   return { ok:true,message:accept ? 'Задача открыта. Оплата поступит после публикации.' : 'Предложение отклонено.' };
@@ -724,6 +867,8 @@ export function publishSponsorPost(career, sponsorId) {
   if (!sponsor || sponsor.status !== 'active') return { ok:false,message:'У этой кампании нет открытой задачи.' };
   if (!sponsor.ready) return { ok:false,message:'Сначала выполни подготовку или выйди на поле по условиям кампании.' };
   const date = careerDate(career);
+  if (sponsor.id==='auto' && !career.finance?.garage?.some(row=>row.id===sponsor.car)) return {ok:false,message:'Для публикации нужна машина из контракта.'};
+  if (sponsor.id==='gear' && career.finance?.equippedBoots!==sponsor.boots) return {ok:false,message:'Снова надень бутсы, в которых сыграл.'};
   const payment = creditFinance(career, {
     id:'social:sponsor:' + sponsor.id,type:'sponsor',amount:sponsor.amount,date,
     description:'Спонсорская публикация · ' + sponsor.brand,source:sponsor.id,
@@ -731,7 +876,7 @@ export function publishSponsorPost(career, sponsorId) {
   if (!payment) return { ok:false,message:'Платёж за эту кампанию уже проведён.' };
   const post = addPost(social, {
     id:'sponsor:' + sponsor.id,kind:'sponsor',author:career.player.name,role:'Реклама',date,
-    body:`Реклама · «${sponsor.brand}». Закрыл ещё один этап подготовки. ${sponsor.evidence || 'Продолжаю работу по плану.'}`,
+    car:sponsor.car,body:`Реклама · «${sponsor.brand}». Закрыл ещё один этап подготовки. ${sponsor.evidence || 'Продолжаю работу по плану.'}`,
     reactions:15 + Math.floor(social.followers * 0.08),comments:[{author:'Болельщик',body:'Удачи в следующем матче.'}],
     reason:'Партнёр проверил выполненное задание и перечислил оплату.',
   });

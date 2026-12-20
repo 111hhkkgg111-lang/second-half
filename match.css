@@ -538,3 +538,74 @@
 @media (orientation: portrait) and (max-width: 640px) {
   .match-score { min-width:49px }
 }
+
+/* Broadcast desk and a stable, mirrored two-thumb control deck. */
+.match-view { --match-lime:#d3fb64; --match-panel:#0b152df2; --pad:clamp(62px,8vw,95px); --safe-y:max(12px,env(safe-area-inset-bottom)) }
+.match-icon { border-radius:50%; background:#071427c7; box-shadow: inset 0 1px #fff3, 0 4px 10px #0002 }
+.match-scoreboard {background:#0b1630ed;border-radius:20px;box-shadow:0 6px 15px #0003;border:none;min-height:42px}
+.match-team { min-width:78px;font-size:.86rem }
+.match-team i { height:20px;width:13px;border-radius:2px 2px 6px 6px;clip-path:polygon(0 0,100% 0,100% 76%,50% 100%,0 76%);outline:none }
+.match-clock { min-width:67px; background:#081427;font-size:.91rem; font-weight:850; letter-spacing:.04em; color:#bcd3ec }
+.match-score { border-radius:4px; background:#d3fb64;color:#081427;box-shadow:none;letter-spacing:.01em }
+.match-context {gap:0; filter: drop-shadow(0 2px 6px #0002)}
+.match-pill, .match-player-readout {padding:7px 11px;background:#081427cc; border-left:3px solid #d3fb64; border-radius:0 8px 8px 0; font-size:.75rem}
+.match-player-readout {background:#081427aa; font-weight:600 }
+.match-auto { position:absolute; z-index:3;top:calc(var(--hud-top) + 56px);right:var(--hud-right);background:#081427bf; }
+.match-ground {font-size:13px;color:#c3dfec;line-height:1.6}
+.match-modal {width:min(94vw,630px);border:1px solid #334661; background:#0c192cf7;border-radius:25px;padding:24px;max-height:90dvh;box-shadow:0 20px 70px #0005}
+.match-modal::backdrop {background:#030d1ab0}
+.match-modal-actions {gap:8px}
+.match-quiet,.match-setting select {background:#1c3048;border-color:#58758b70}
+.match-setting input[type=checkbox]{width:24px;height:24px;accent-color:#d3fb64}
+.match-setting select option{background:#0c192c}
+.match-control-settings summary {font-size:1rem;padding:15px 0}
+.match-control-settings p {font-size:.87rem;line-height:1.5;color:#cadae8}
+.match-view[data-hand=left] .match-deck,.match-view[data-hand=left] .match-settings-preview {transform:scaleX(-1)}
+.match-view[data-hand=left] .match-stick,.match-view[data-hand=left] .match-actions button,.match-view[data-hand=left] .match-sprint,
+.match-view[data-hand=left] .match-modifier,.match-view[data-hand=left] .match-stick-key {scale:-1 1}
+.match-view[data-hand=left] .match-stick-zone {direction:ltr}
+.match-stick-zone { margin:0 0 calc(var(--stick-y) * var(--controls-offset-factor,1)) calc(var(--stick-x) * var(--controls-offset-factor,1));padding:0;opacity:var(--stick-opacity)}
+.match-stick {width:calc(var(--pad)*1.78*var(--stick-size));background: radial-gradient(circle,#05132866 42%,#c6ebff14 43%,#0016317d 46%); border:2px solid #ffffff99;box-shadow:inset 0 0 20px #0004,0 4px 14px #0002}
+.match-stick-guides {inset:5px;border:6px dashed #e6f4ff4a}
+.match-stick-knob {background:radial-gradient(at 48% 16%, #eef9ff, #b6caddc9 59%, #84a1bcc2 85%);border:2px solid white;box-shadow:0 7px 15px #03102280}
+.match-stamina {left:15%;width:70%;top:-13px; height:6px}
+.match-actions { position:relative;display:block;width:calc(var(--pad)*3);height:calc(var(--pad)*2.12); margin:0 10px 12px 0 }
+.match-actions .match-control {position:absolute;width:var(--pad); aspect-ratio:1; padding:14% 0 12%; padding:calc(var(--pad)*.16) 0 calc(var(--pad)*.14);
+  border:1.5px solid #e6f3ffb0; font-weight:750; background:radial-gradient(at 50% 0%,#2b425adb,#0b172ecf);box-shadow: inset 0 2px 0 #fff2,0 5px 16px #08152b40 }
+.match-actions .match-control strong {font-size:calc(var(--pad)*.146); line-height:1.1;letter-spacing:-.02em}
+.match-actions .match-control svg {width:calc(var(--pad)*.33);height:calc(var(--pad)*.33)}
+.match-actions .match-pass {bottom:0;right:0;background:#d3fb64ef;color:#081526;border-color:#f5ffc2;width:calc(var(--pad)*1.12)}
+.match-shot,.match-press {top:-2%;right:2%}
+.match-through,.match-contain {bottom:1%;right:40%}
+.match-cross {top:0;right:39%}
+.match-actions .match-feint {right:75%;width:calc(var(--pad)*.86);bottom:21%;padding-block:calc(var(--pad)*.092)}
+.match-actions .match-control[data-engaged=true] {transform:scale(.958);background:linear-gradient(#0b1c34,#193751) padding-box,conic-gradient(#d3fb64 var(--charge),#ddd7 var(--charge)) border-box;border:4px solid transparent;box-shadow:0 0 18px #d3fb6466;color:#e3fc87}
+.match-modifier { position:absolute;bottom:calc(var(--pad)*2.25 + 25px + var(--buttons-y));right:12px;padding:9px 14px;border-radius:13px;background:#081526db;color:#fff;font-size:13px;font-weight:800;max-width:45vw;text-align:center}
+.match-settings-stick{left:calc(10px + var(--stick-x)*.43);bottom:calc(4px + var(--stick-y)*.17);opacity:var(--stick-opacity)}
+.match-settings-preview {height:76px}
+.match-field-flash,.match-episode {min-width:0;width:max-content;max-width:54vw;overflow-wrap:anywhere}
+@media (max-width:640px), (max-height:500px){
+  .match-view { --pad:clamp(51px,8vw,63px) }
+  .match-actions { margin:0 }
+  .match-scoreboard{min-height:34px}
+  .match-team,.match-clock {min-width:46px;font-size:11px}
+  .match-team i{width:7px;height:13px}
+  .match-control strong{font-size:10px}
+  .match-actions .match-control strong{font-size:clamp(9px,1.31vw,11px)}
+  .match-auto {min-height:32px;font-size:10px;top:calc(var(--hud-top) + 44px)}
+  .match-pill,.match-player-readout {font-size:10px;padding:5px}
+  .match-episode,.match-field-flash {font-size:11px;top:calc(var(--hud-top) + 39px);max-width:52vw}
+}
+@media (max-width:510px){
+  .match-view{--pad:clamp(51px,15.2vw,65px)}
+  .match-stick-zone,.match-actions{flex:none}
+  .match-deck{--controls-offset-factor:.12}
+  .match-context{top:calc(var(--hud-top) + 95px)}
+  .match-player-readout span{display:none}
+  .match-direction{display:none}
+  .match-auto{max-width:25vw;padding:4px}
+}
+.match-actions .match-control {grid-template-rows:auto auto auto;align-content:center;gap:4px;padding-block:0}
+.match-actions .match-control strong{font-size:clamp(9px,calc(var(--pad)*.133),14px)}
+.match-actions .match-press strong {font-size:clamp(8px,calc(var(--pad)*.12),12px)}
+.match-actions .match-pass strong{font-size:clamp(10px,calc(var(--pad)*.15),15px)}

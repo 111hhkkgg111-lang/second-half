@@ -1,3 +1,4 @@
+import { TIER_CLUBS, TIER_PLAYERS, TIER_SOURCES, BIRTH_YEARS } from './world-data/tiers-2026-27.js';
 import { CLUB_ROWS, PLAYER_ROWS, SOURCES } from './world-data/squads-2026-27.js';
 import {
   CHAMPIONSHIP_CLUB_ROWS, CHAMPIONSHIP_PLAYER_ROWS, CHAMPIONSHIP_SOURCES,
@@ -58,12 +59,27 @@ export const LEAGUES = leagueRows.map(([id, countryId, name, short, fixtureCode]
   note: '24 клуба и 46 туров. Календарь модели, составы среза ноября 2026 года.',
 });
 
+for (const [id, countryId, name, short] of [
+  ['esp-sd', 'ESP', 'Сегунда', 'Сегунда'],
+  ['ita-sb', 'ITA', 'Серия B', 'Серия B'],
+  ['ger-b2', 'GER', 'Вторая Бундеслига', '2. БЛ'],
+  ['fra-l2', 'FRA', 'Лига 2', 'Лига 2'],
+]) {
+  LEAGUES.push({
+    id, countryId, name, short, level: 2, season: WORLD_DATA.season,
+    source: WORLD_DATA.release, rosterSource: WORLD_DATA.release, rosterDate: 'Срез 01.09–12.11.2026',
+    note: 'Опубликованные сезонные заявки с исключением неоднозначных регистраций. Игровой календарь и регламент.',
+    startDay: 14, endDay: 10,
+  });
+}
+
 function clubFromRows(row, playersByClub, sourcesByClub) {
   const [id, leagueId, name, short, city, strength, color, awayColor, secondary, formation, style, rosterDate, sourceName] = row;
   const rosterSources = sourcesByClub[id];
   const roster = playersByClub[id].map(([key, playerName, sourcePosition, position, number, level, sourceIndex]) => ({
     id: `${id}-${key}`,
     name: playerName,
+    birthYear: BIRTH_YEARS[key],
     position,
     sourcePosition,
     number,
@@ -82,5 +98,6 @@ function clubFromRows(row, playersByClub, sourcesByClub) {
 
 export const WORLD_CLUBS = [
   ...CLUB_ROWS.map(row => clubFromRows(row, PLAYER_ROWS, SOURCES)),
+  ...TIER_CLUBS.map(row => clubFromRows(row, TIER_PLAYERS, TIER_SOURCES)),
   ...CHAMPIONSHIP_CLUB_ROWS.map(row => clubFromRows(row, CHAMPIONSHIP_PLAYER_ROWS, CHAMPIONSHIP_SOURCES)),
 ];

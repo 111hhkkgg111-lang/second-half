@@ -1,0 +1,93 @@
+"""Rebuild second-tier snapshots from unpacked OpenFootballBase-Data 1.38.1 (DuckDB).
+Only raw files for 2026/27 and the release manifest are required. No network calls.
+The localization file also holds simulated strength and kit colour, not official data.
+"""
+import argparse
+import collections
+import hashlib
+import json
+from pathlib import Path
+import re
+import duckdb
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT.parent / "world-data"
+parser = argparse.ArgumentParser()
+parser.add_argument("unpacked_release", type=Path)
+args = parser.parse_args()
+source = args.unpacked_release
+manifest = json.loads((source / "manifest.json").read_text())
+assert manifest["generated_at"].startswith("2026-12-03")
+refs = json.loads((ROOT / "tiers-dates.json").read_text())
+local = dict((line.split('|')[0], line.split('|')[1:]) for line in (ROOT / 'tiers.tsv').read_text().splitlines())
+leagues = {'DEU-B2':('ger-b2',18),'ITA-SB':('ita-sb',20),'FRA-L2':('fra-l2',18),'ESP-SD':('esp-sd',22)}
+styles = ['Низкий блок','Вертикальный футбол','Длинные передачи','Агрессивная оборона','Высокий прессинг','Быстрые фланги']
+def file(name):
+    path, = source.glob(name + '*.parquet')
+    assert hashlib.sha256(path.read_bytes()).hexdigest().startswith(path.name.split('.')[-2])
+    return "'" + str(path).replace("'", "''") + "'"
+
+def js(data):
+    return json.dumps(data, ensure_ascii=False, separators=(',',':'))
+
+def number(s):
+    return int.from_bytes(hashlib.sha256(s.encode()).digest()[:4], 'big')
+
+conn = duckdb.connect()
+squad = file("squad/2026-27")
+clubs = file("club/")
+season = file("club_season/2026-27")
+birth = file("birth/")
+existing = set()
+for filename in ['squads-2026-27.js', 'championship-2026-27.js']:
+    existing.update(re.findall(r'\["(q[0-9]+)"', (DATA / filename).read_text()))
+rows = conn.execute(f"""select competition,club,player,player_qid,shirt_number,position,source_lang,source_title,source_revid
+  from {squad} where competition in (?,?,?,?) and stint!='left_mid'
+  order by competition,club,shirt_number nulls last,player""", list(leagues)).fetchall()
+counts = collections.Counter(row[3] for row in rows if row[3])
+teams, players, sources, seen, conflicts = [], {}, {}, set(), []
+for league,(lid,total) in leagues.items():
+    teams_in_league = conn.execute(f"""select s.club,c.wikidata_qid from {season} s join {clubs} c on s.club=c.name_en
+        where s.competition=? and c.has_squads order by s.club""", [league]).fetchall()
+    assert len(teams_in_league)==total
+    for club,qid in teams_in_league:
+        key = qid.lower()
+        name,short,city,strength,color = local[qid]
+        level=int(strength)
+        sources[key] = []
+        players[key] = []
+        seen.add(qid)
+        for comp,team,player,pid,shirt,position,lang,title,rev in rows:
+            if comp != league or team != club:
+                continue
+            # Conflicting assignments are intentionally left out. Full provenance for every included player.
+            if pid and (pid.lower() in existing or counts[pid] > 1):
+                conflicts.append((pid,club))
+                continue
+            rib=refs[f'{lang}:{rev}'][:10]
+            ref=dict(title=title,language=lang,revision=rev,date=rib,url=f'https://{lang}.wikipedia.org/w/index.php?oldid={rev}')
+            if ref not in sources[key]:
+                sources[key].append(ref)
+            role={'GK':'gk','DF':'cb','MF':'cm','FW':'st'}.get(position)
+            attr=(pid or 'p'+str(number(key+player+str(shirt)))).lower()
+            rating=max(39,min(91,level+3-min(13,(shirt or 65)//6)-number(key+attr)%4))
+            players[key].append([attr,player,position,role,shirt,rating,sources[key].index(ref)])
+        forwards=sorted((p for p in players[key] if p[2]=='FW'),key=lambda p:(p[4]!=9,p[4] or 99,p[1]))
+        for i,p in enumerate(forwards):
+            if i in (1,2) or i%2==1:
+                p[3]='rw'
+        roles=collections.Counter(p[3] for p in players[key])
+        assert all(roles[role] for role in ['st','cb','rw','cm','gk']), (club,roles)
+        assert len({p[0] for p in players[key]})==len(players[key])
+        alt='#23263b' if color[0] in 'fed8' else '#faf5e8'
+        teams.append([key,lid,name,short,city,level,'#'+color,alt,alt,'4–3–3',styles[number(key)%len(styles)],max(s['date'] for s in sources[key]),club])
+    print(league, total, sum(len(players[row[0]]) for row in teams if row[1]==lid))
+assert seen==set(local)
+keys = existing.union({p[0] for row in players.values() for p in row})
+years = {pid.lower():int(value[:4]) for pid,value in conn.execute(f'SELECT player_qid,birth_date FROM {birth}').fetchall()
+         if pid.lower() in keys and value and value[:4].isdigit() and 1980<=int(value[:4])<=2011}
+print('Rows:',len(rows),'removed:',len(conflicts),'birth years:',len(years),'period:',min(s['date'] for rs in sources.values() for s in rs),max(s['date'] for rs in sources.values() for s in rs))
+out=['// Generated by scripts/import-tiers.py. OpenFootballBase-Data 1.38.1, CC BY-SA 4.0. See CREDITS.md.']
+for key,items in [('TIER_CLUBS',teams),('TIER_PLAYERS',players),('TIER_SOURCES',sources),('BIRTH_YEARS',dict(sorted(years.items())))]:
+    out.append('export const '+key+' = '+js(items)+';')
+(DATA/'tiers-2026-27.js').write_text('\n'.join(out)+'\n')

@@ -1,4 +1,5 @@
 import { LEAGUES, WORLD_CLUBS } from './world.js';
+import { careerTeam } from './pyramid.js';
 
 const DAY_MS = 86400000;
 const NATIONAL_NAMES = [
@@ -30,6 +31,7 @@ const POSITION_SKILLS = {
 const CUP_NAMES = {
   'eng-pl': 'Кубок Англии', 'eng-ch': 'Кубок Чемпионшипа', 'esp-ll': 'Кубок Испании', 'ita-sa': 'Кубок Италии',
   'ger-bl': 'Кубок Германии', 'fra-l1': 'Кубок Франции', 'rus-rpl': 'Кубок России',
+  'ger-b2': 'Кубок второй Бундеслиги', 'ita-sb': 'Кубок Серии B', 'fra-l2':'Кубок Лиги 2', 'esp-sd':'Кубок Сегунды',
   northern: 'Северный кубок',
 };
 const LEVELS = ['u21', 'senior'];
@@ -197,20 +199,43 @@ function nationalWindows(career, calendar) {
   }));
 }
 
+export function createPlayoff(career, seeds) {
+  if (career.competitions.playoff || seeds.length !== 4) return;
+  const dates = [5, 12].map(offset => addDays(career.schedule.at(-1)[0].date, offset));
+  const playoff = {
+    id: 'playoff-' + career.leagueId, kind: 'playoff', name: 'Плей-офф за повышение',
+    format: 'Игровой регламент. Места 3–6 разыгрывают третью путёвку. Полуфиналы 3–6 и 4–5. При ничьей — автоматические пенальти.',
+    participants: seeds, championId: null,
+    stages: dates.map((date, index) => ({name:index ? 'Финал' : 'Полуфинал', date, fixtures: [], byes: []})),
+  };
+  const semis = playoff.stages[0];
+  semis.fixtures = [0,1].map(i => createFixture(career, playoff, semis, 0, seeds[i], seeds[3-i]));
+  career.competitions.playoff = playoff;
+}
+
 export function initCompetitions(career, leagueClubs, qualifiedClubIds = []) {
   if (career.competitions?.season === career.season) return career.competitions;
   const calendar = makeDates(career);
+  const academyClubs = [
+    leagueClubs.find(club => club.id === career.clubId),
+    ...shuffled(leagueClubs.filter(club => club.id !== career.clubId), stableSeed(career.seed, 'academy')).slice(0,3),
+  ];
+  const academy = career.player.path === 'academy' && !career.history.length && career.round === 0
+    ? createCup(career, academyClubs, {
+      id: 'academy-' + career.leagueId, kind: 'youth', name: 'Кубок академий U21',
+      format: 'Игровой предсезонный турнир четырёх клубов. Составы юниоров смоделированы. Минуты U21 не входят во взрослую статистику.',
+    }, round => addDays(career.schedule[0][0].date, round), [-14,-7]) : null;
   const domestic = career.schedule.length - career.round >= 4 ? createCup(career, leagueClubs, {
     id: 'cup-' + career.leagueId, kind: 'cup', name: CUP_NAMES[career.leagueId] || 'Национальный кубок', format: CUP_FORMAT,
   }, calendar, [0, 1, 5, 11, 19]) : null;
   const continental = qualifiedClubIds.length >= 2 ? createCup(
-    career, WORLD_CLUBS.filter(({ id }) => qualifiedClubIds.includes(id)), {
+    career, WORLD_CLUBS.filter(({ id }) => qualifiedClubIds.includes(id)).map(c => careerTeam(c, career.world)), {
       id: 'continental', kind: 'continental', name: 'Кубок континента', format: CONTINENTAL_FORMAT,
       qualifiedFromSeason: career.season - 1,
     }, calendar, [3, 10, 17, 25],
   ) : null;
   career.competitions = {
-    season: career.season, domestic, continental,
+    season: career.season, domestic, continental, academy, playoff: null,
     international: { name: 'Сборные', format: NATIONAL_FORMAT, windows: nationalWindows(career, calendar) },
   };
   return career.competitions;
@@ -225,7 +250,7 @@ function nationalityCode(player) {
 }
 
 function callupForm(career) {
-  const recent = career.reports.filter((report) => report.kind !== 'national' && report.competitionId !== 'national'
+  const recent = career.reports.filter((report) => !['national','youth'].includes(report.kind) && report.competitionId !== 'national'
     && report.season === career.season && report.minutes > 0).slice(-8);
   const minutes = recent.reduce((total, report) => total + report.minutes, 0);
   const rating = minutes ? recent.reduce((total, report) => total + report.rating * report.minutes, 0) / minutes : 6;
@@ -294,7 +319,7 @@ export function getNationalSelection(career, fixture) {
 }
 
 function cupList(competitions) {
-  return [competitions?.domestic, competitions?.continental].filter(Boolean);
+  return [competitions?.domestic, competitions?.continental, competitions?.playoff, competitions?.academy].filter(Boolean);
 }
 
 export function getCompetitionFixtures(career) {
@@ -424,10 +449,10 @@ export function registerCompetitionFixtures(competitions, registry, knownClub) {
     || competitions.season > 2200 || !isRecord(competitions.international)
     || !Array.isArray(competitions.international.windows) || competitions.international.windows.length > LEVELS.length) return false;
   const season = competitions.season;
-  for (const cup of [competitions.domestic, competitions.continental]) {
+  for (const cup of [competitions.domestic, competitions.continental, competitions.playoff ?? null, competitions.academy ?? null]) {
     if (cup === null) continue;
     if (!isRecord(cup) || !isText(cup.id) || !isText(cup.name) || !isText(cup.format)
-      || !['cup', 'continental'].includes(cup.kind) || !Array.isArray(cup.participants)
+      || !['cup', 'continental', 'playoff', 'youth'].includes(cup.kind) || !Array.isArray(cup.participants)
       || !Array.isArray(cup.stages) || !cup.stages.length || cup.stages.length > 6
       || cup.participants.length < 2 || cup.participants.length > 32
       || new Set(cup.participants).size !== cup.participants.length

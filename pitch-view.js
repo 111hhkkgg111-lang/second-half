@@ -1,12 +1,12 @@
 import {
   W, H, ACTIVE_ID, tickMatch, requestPass, drivePlayer, kickAction, getKickTarget, pressPlayer, containPlayer, tacklePlayer,
-  skipMatchInterval, choosePracticeStep, resetPracticeStep,
+  slidePlayer, feintPlayer, supportRun, setAutopilot, skipMatchInterval, choosePracticeStep, resetPracticeStep,
 } from './match.js';
-import { drawPlayerSprite, drawBallSprite, drawGoalArt, drawStadiumPerimeter, drawSupporterEnd } from './match-art.js';
+import { drawPlayerSprite, drawBallSprite } from './match-art.js';
 import { MatchAudio } from './match-audio.js';
 
-const FIELD_TILT = 0.81;
-const STADIUM_MARGIN = 18;
+import { fieldToScreen, approachCamera, depth, projectTurf, radar } from './camera.js';
+import { stadiumSurface, drawVenueLife, drawWeather } from './venue.js';
 const COLORS = {
   lime: '#d9ff76',
   stripe: '#2d785b',
@@ -29,176 +29,22 @@ const clubInitials = (club) => club?.short || club?.shortName || club?.abbr ||
 const element = (root, selector) => root.querySelector(selector);
 const setText = (node, text) => { if (node.textContent !== String(text)) node.textContent = text; };
 
-function turfTexture() {
-  const tile = document.createElement('canvas');
-  tile.width = tile.height = 192;
-  const ctx = tile.getContext('2d');
-  if (!ctx) return tile;
-  let seed = 43;
-  for (let index = 0; index < 4750; index++) {
-    seed = (seed * 16807) % 2147483647;
-    const px = seed % 192;
-    seed = (seed * 16807) % 2147483647;
-    const py = seed % 192;
-    ctx.fillStyle = index % 2 ? 'rgba(224,251,204,.075)' : 'rgba(7,25,19,.13)';
-    ctx.fillRect(px, py, index % 4 ? 1 : 2, 1);
+// Keep the club's usual away kit whenever its brightness separates the teams.
+// A light or dark alternate is only needed when both official colours clash.
+export function awayKit(home, awayClub) {
+  function luma(hex) {
+    const rgb = parseInt(hex.slice(1),16);
+    return .2126*(rgb>>16) + .7152*((rgb>>8)&255) + .0722*(rgb&255);
   }
-  return tile;
-}
-
-function fieldToScreen(camera, x, y) {
-  return [
-    (x - camera.x) * camera.scale + camera.width / 2,
-    (y - camera.y) * camera.scale * FIELD_TILT + camera.height / 2,
-  ];
-}
-
-function approachCamera(camera, match, user, dt, frozen, target = null, controls = {}) {
-  if (!camera.width || !camera.height || frozen) return;
-  const restScale = Math.min((camera.width - 22) / (W + 12), (camera.height - 18) / ((H + 10) * FIELD_TILT));
-  let scale = restScale;
-  let x = W / 2;
-  let y = H / 2;
-  if (match.phase === 'live' && user && match.ball) {
-    const ball = match.ball;
-    const options = match.players.filter((p) => p.side === user.side && p !== user && p.role !== 'gk');
-    const distance = (p) => Math.hypot(p.x - user.x, p.y - user.y);
-    const outlet = options.reduce((best, p) => {
-      const score = distance(p) - (p.x - user.x) * match.attackDir * .32;
-      return score < best[0] ? [score, p] : best;
-    }, [Infinity, user])[1];
-    const marker = match.players.reduce((best, p) => {
-      if (p.side === user.side || p.role === 'gk') return best;
-      const d = distance(p);
-      return d < best[0] ? [d, p] : best;
-    }, [Infinity, null]);
-    const points = [user, ball];
-    if (distance(outlet) < 29) points.push(outlet);
-    if (target?.id && distance(target) < 33) points.push(target);
-    if (marker[0] < 15) points.push(marker[1]);
-    const goalDirection = match.episode?.defending ? -match.attackDir : match.attackDir;
-    const goalX = goalDirection > 0 ? W : 0;
-    const nearGoal = Math.abs(ball.x - goalX) < 25 && Math.abs(ball.y - H / 2) < 29;
-    if (nearGoal) {
-      const behindGoal = goalX + 4 * goalDirection;
-      points.push({x:behindGoal, y:H / 2 - 5.2}, {x:behindGoal, y:H / 2 + 4.2});
-    }
-    const left = Math.min(...points.map(p => p.x));
-    const right = Math.max(...points.map(p => p.x));
-    const top = Math.min(...points.map(p => p.y));
-    const bottom = Math.max(...points.map(p => p.y));
-    const compact = camera.width < 600;
-    const lowerHud = camera.height > 450 ? 100 : 65;
-    const bottomSpace = Math.min(camera.height * .32, lowerHud + (controls.buttonsY || 0) + 35);
-    const topSpace = Math.min(87, camera.height * .19);
-    const fitWidth = Math.max(compact ? 34 : 43, (right - left) / .77);
-    const fitHeight = Math.max(34, (bottom - top) / (1 - (bottomSpace + topSpace) / camera.height));
-    scale = Math.max(restScale, Math.min(camera.width / fitWidth, camera.height / (fitHeight * FIELD_TILT)));
-    const yScale = scale * FIELD_TILT;
-    const halfWidth = camera.width / scale / 2;
-    const halfHeight = camera.height / yScale / 2;
-    x = clamp((left + right) / 2 + (nearGoal ? goalDirection * 3 : match.attackDir * 4),
-      right - halfWidth * .78, left + halfWidth * .78);
-    y = (top + bottom) / 2 + (bottomSpace - topSpace) / (2 * yScale);
-    x = clamp(x, Math.min(W / 2, halfWidth - 12), Math.max(W / 2, W + 12 - halfWidth));
-    const userScreenX = (user.x - x) * scale + camera.width / 2;
-    const userScreenY = (user.y - y) * yScale + camera.height / 2;
-    const nearControls = userScreenX < Math.min(196, camera.width * .32) ||
-      userScreenX > camera.width - Math.min(205 + (controls.buttonsX || 0), camera.width * .35);
-    if (nearControls) y += Math.max(0, userScreenY - (camera.height - bottomSpace - 26)) / yScale;
-    y = clamp(y, Math.min(H / 2, halfHeight - 9), Math.max(H / 2, H + 17 - halfHeight));
-  }
-  const rate = camera.scale ? 1 - Math.exp(-dt * (match.phase === 'live' ? 5.2 : 3.8)) : 1;
-  camera.x += (x - camera.x) * rate;
-  camera.y += (y - camera.y) * rate;
-  camera.scale += (scale - camera.scale) * rate;
-}
-
-function drawField(ctx, texture) {
-  ctx.fillStyle = '#173d30';
-  ctx.fillRect(-9, -9, W + 18, H + 18);
-  ctx.strokeStyle = '#e6f4d0';
-  ctx.globalAlpha = .12;
-  ctx.lineWidth = .30;
-  ctx.strokeRect(-3.55, -3.55, W + 7.1, H + 7.1);
-  ctx.globalAlpha = 1;
-
-  for (let index = 0; index < 12; index++) {
-    ctx.fillStyle = index % 2 ? COLORS.stripe : COLORS.stripeDark;
-    ctx.fillRect(index * W / 12, 0, W / 12 + .01, H);
-  }
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, W, H);
-  ctx.clip();
-  ctx.scale(.095, .095);
-  ctx.fillStyle = texture || 'transparent';
-  ctx.fillRect(0, 0, W / .095, H / .095);
-  ctx.restore();
-
-  const lights = ctx.createLinearGradient(0, 0, 0, H);
-  lights.addColorStop(0, '#a3dedb22');
-  lights.addColorStop(.24, '#c6f4ce14');
-  lights.addColorStop(.66, '#12324400');
-  lights.addColorStop(1, '#132c461f');
-  ctx.fillStyle = lights;
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.strokeStyle = COLORS.white;
-  ctx.globalAlpha = .68;
-  ctx.lineWidth = .22;
-  ctx.beginPath();
-  ctx.rect(0, 0, W, H);
-  ctx.moveTo(W / 2, 0);
-  ctx.lineTo(W / 2, H);
-  ctx.moveTo(W / 2 + 9.15, H / 2);
-  ctx.arc(W / 2, H / 2, 9.15, 0, Math.PI * 2);
-  ctx.rect(0, (H - 40.3) / 2, 16.5, 40.3);
-  ctx.rect(0, (H - 18.3) / 2, 5.5, 18.3);
-  ctx.rect(W - 16.5, (H - 40.3) / 2, 16.5, 40.3);
-  ctx.rect(W - 5.5, (H - 18.3) / 2, 5.5, 18.3);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(11, H / 2, 9.15, -.925, .925);
-  ctx.moveTo(W - 11 - 9.15 * Math.cos(.925), H / 2 + 9.15 * Math.sin(.925));
-  ctx.arc(W - 11, H / 2, 9.15, Math.PI - .925, Math.PI + .925);
-  ctx.stroke();
-
-  for (const [x, y, start] of [[0, 0, 0], [W, 0, .5], [W, H, 1], [0, H, 1.5]]) {
-    ctx.beginPath();
-    ctx.arc(x, y, 1.1, Math.PI * start, Math.PI * (start + .5));
-    ctx.stroke();
-    ctx.fillStyle = '#f6d873';
-    ctx.fillRect(x - .11, y - .11, .33, .33);
-  }
-  ctx.fillStyle = COLORS.white;
-  for (const x of [11, W / 2, W - 11]) {
-    ctx.beginPath();
-    ctx.arc(x, H / 2, .28, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-}
-
-function stadiumSurface(teams) {
-  const field = document.createElement('canvas');
-  const precision = 15;
-  const margin = STADIUM_MARGIN;
-  field.width = (W + margin * 2) * precision;
-  field.height = (H + margin * 2) * precision;
-  const ctx = field.getContext('2d', {alpha:false});
-  if (!ctx) return field;
-  ctx.fillStyle = '#101b26';
-  ctx.fillRect(0, 0, field.width, field.height);
-  ctx.setTransform(precision, 0, 0, precision, margin * precision, margin * precision);
-  drawField(ctx, ctx.createPattern(turfTexture(), 'repeat'));
-  drawStadiumPerimeter(ctx, {width:W, height:H, homeKit:teams.homeShirt, awayKit:teams.awayShirt, venue:teams.venue});
-  return field;
+  const light = luma(home);
+  return [awayClub?.awayColor,awayClub?.color,awayClub?.secondary].find(
+    hex => /^#[0-9a-f]{6}$/i.test(hex) && Math.abs(light-luma(hex))>=82
+  ) || (light<135?'#f7faff':'#102043');
 }
 
 function drawAthlete(ctx, camera, p, user, elapsed, shirt, controlled, windingUp, carriesBall) {
   const [x, y] = fieldToScreen(camera, p.x, p.y);
-  const r = playerRadius(camera, controlled);
+  const r = playerRadius(camera, controlled,p.y);
   if (x < -r * 3 || y < -r * 3 || x > camera.width + r * 3 || y > camera.height + r * 3) return;
   if (controlled) {
     ctx.strokeStyle = COLORS.lime;
@@ -217,20 +63,20 @@ function drawAthlete(ctx, camera, p, user, elapsed, shirt, controlled, windingUp
   drawPlayerSprite(ctx, {
     x, y, r, heading, speed, elapsed, number: p.number,
     kit: shirt, skin, goalkeeper: p.role === 'gk', side: p.side, paleKit: p.side === 'away' && p.role !== 'gk',
-    pose:windingUp && speed < 3.2 && !p.pose ? {kind:'plant',time:1,duration:1} : p.pose,
-    controlled,carriesBall,
+    pose:windingUp && !p.pose ? {kind:'plant',time:1,duration:1} : p.pose,
+    controlled,carriesBall, athlete:p, profile:controlled ? user : null, ball:camera.ball, scale:camera.scale*depth(camera,p.y), tilt:camera.tilt, shadows:camera.shadows,
     sprinting:p.sprinting,bootStyle:controlled ? user?.bootStyle : null,
     foot:controlled ? user?.foot : 'right',
   });
 }
 
-function playerRadius(camera, controlled) {
-  return clamp(camera.scale * (controlled ? 1.21 : 1.06), 5.5, controlled ? 24 : 22);
+function playerRadius(camera, controlled, y = camera.y) {
+  return clamp(camera.scale * depth(camera,y) * (controlled ? 1.04 : .98), 5.2, controlled ? 32 : 30);
 }
 
 function drawControlMarker(ctx, camera, active) {
   const [x, y] = fieldToScreen(camera, active.x, active.y);
-  const markerY = y - playerRadius(camera, true) * 1.69 - 6;
+  const markerY = y - playerRadius(camera, true,active.y) * 3.5 - 6;
   ctx.fillStyle = COLORS.lime;
   ctx.strokeStyle = '#0a2b20';
   ctx.lineWidth = 2;
@@ -247,7 +93,7 @@ function drawControlMarker(ctx, camera, active) {
 function drawBall(ctx, camera, ball, elapsed) {
   const [x, y] = fieldToScreen(camera, ball.x, ball.y);
   const trail = ball.trail || [];
-  const radius = clamp(camera.scale * .46, 5, 9.2);
+  const radius = clamp(camera.scale * depth(camera,ball.y) * .405, 5, 12.5);
   if (!ball.ownerId && trail.length > 1) {
     for (let index = 1; index < trail.length; index++) {
       const [x1, y1] = fieldToScreen(camera, trail[index - 1].x, trail[index - 1].y);
@@ -275,7 +121,7 @@ function drawBall(ctx, camera, ball, elapsed) {
   }
   drawBallSprite(ctx, {
     x, y, r: radius, z: (ball.z || 0) * camera.scale * .64,
-    spin: ball.ownerId ? 0 : elapsed / 90, elapsed, kind: ball.kind,
+    vx:ball.vx,vy:ball.vy,age:ball.age,speed:Math.hypot(ball.vx,ball.vy),spin: (ball.age||0)*Math.min(16,Math.hypot(ball.vx,ball.vy)*1.3), elapsed, kind: ball.kind,
   });
   if (ball.landing && (ball.z > .18 || ball.vz > 0) && !ball.ownerId) {
     const [lx, ly] = fieldToScreen(camera, ball.landing.x, ball.landing.y);
@@ -296,7 +142,7 @@ function drawAim(ctx, camera, user, aim) {
   const color = aim.kind === 'shot' ? '#ffd695' : aim.kind === 'cross' ? '#a8e8fd' : '#f1fadb';
   ctx.save();
   if (aim.mode === 'guide' || aim.kind === 'shot') {
-    const angle = Math.atan2(direction[1] * FIELD_TILT, direction[0]);
+    const angle = Math.atan2(direction[1] * camera.tilt, direction[0]);
     const length = (aim.kind === 'shot' ? 3.8 + aim.power * 2.5 :
       clamp(Math.hypot(...direction) - 1.6, 2.8, 8.5)) * camera.scale;
     const start = camera.scale * 1.8;
@@ -319,7 +165,7 @@ function drawAim(ctx, camera, user, aim) {
   }
   if (target?.id && aim.mode !== 'off') {
     const [tx, ty] = fieldToScreen(camera, target.x, target.y);
-    const r = playerRadius(camera, false);
+    const r = playerRadius(camera, false,target.y);
     ctx.globalAlpha = aim.mode === 'guide' || aim.held ? .91 : .65;
     ctx.strokeStyle = color;
     ctx.lineCap = 'round';
@@ -338,12 +184,22 @@ function drawAim(ctx, camera, user, aim) {
       ctx.fillStyle = '#faffed';
       const name = target.name?.split(' ').at(-1);
       if (name) {
-        ctx.strokeText(name, tx, ty - r * 1.6 - 4, 130);
-        ctx.fillText(name, tx, ty - r * 1.6 - 4, 130);
+        ctx.strokeText(name, tx, ty - r * 3.52 - 4, 130);
+        ctx.fillText(name, tx, ty - r * 3.52 - 4, 130);
       }
     }
   }
   if (aim.kind === 'shot') {
+    if(target?.height){
+      const [gx,gy]=fieldToScreen(camera,target.x,target.y);
+      const lift=target.height*camera.scale*.8;
+      ctx.globalAlpha=1;
+      ctx.lineWidth=2;ctx.strokeStyle='#142838';
+      ctx.fillStyle=target.height>2.42?'#ff633a':'#e3ff79';
+      ctx.beginPath();ctx.arc(gx,gy-lift,8,0,Math.PI*2);ctx.fill();ctx.stroke();
+      ctx.strokeStyle='#fff';
+      ctx.beginPath();ctx.arc(gx,gy-lift,14,0,Math.PI*2);ctx.stroke();
+    }
     const gaugeY = y + playerRadius(camera, true) * .95 + 7;
     ctx.globalAlpha = 1;
     ctx.fillStyle = '#0f241ee8';
@@ -365,7 +221,7 @@ function drawSpot(ctx, camera, position, elapsed) {
   ctx.lineWidth = 1.6;
   ctx.setLineDash([6, 5]);
   ctx.beginPath();
-  ctx.ellipse(x, y, radius + Math.sin(elapsed / 220) * 2.5, (radius + Math.sin(elapsed / 220) * 2.5) * FIELD_TILT, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y, radius + Math.sin(elapsed / 220) * 2.5, (radius + Math.sin(elapsed / 220) * 2.5) * camera.tilt, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
   ctx.setLineDash([]);
@@ -377,34 +233,41 @@ function paint(ctx, stadium, camera, state, teams, user, aim, elapsed, flash) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#101b26';
   ctx.fillRect(0, 0, width, height);
-  const [originX, originY] = fieldToScreen(camera, 0, 0);
-  ctx.save();
-  ctx.translate(originX, originY);
-  ctx.scale(scale, scale * FIELD_TILT);
-  const margin = STADIUM_MARGIN;
-  ctx.drawImage(stadium, -margin, -margin, W + margin * 2, H + margin * 2);
-  for (const [x, direction] of [[0, -1], [W, 1]]) {
-    const [screenX, screenY] = fieldToScreen(camera, x, H / 2);
-    if (screenX < -9 * scale || screenX > width + 9 * scale || screenY < -7 * scale || screenY > height + 7 * scale) continue;
-    const net = state.ball?.net?.from === x ? state.ball.net : null;
-    if (net) drawSupporterEnd(ctx, {x:x + direction * 8.5, y:H/2-15, width:30, direction, elapsed,energy:1,
-      color:x === 0 ? teams.homeShirt : teams.awayShirt,venue:teams.venue});
-    drawGoalArt(ctx, {x,y:H/2-3.66,depth:2.45,width:7.32,direction,impact:net});
-  }
-  ctx.restore();
-
+  camera.ball = state.ball;
+  projectTurf(ctx,stadium,camera);
+  drawVenueLife(ctx,stadium,state,elapsed,(x,y)=>fieldToScreen(camera,x,y),camera,camera.prefs);
   const active = state.players.find((p) => p.id === ACTIVE_ID);
-  if (state.practice && !state.practice.stageComplete && !state.practice.completed) drawSpot(ctx, camera, state.practice.target, elapsed);
+  if (state.practice && !state.practice.stageComplete && !state.practice.completed) {
+    if(state.practice.gates){
+      for(const gate of state.practice.gates.slice(state.practice.index+1)){
+        const [x,y]=fieldToScreen(camera,gate.x,gate.y);
+        ctx.strokeStyle='#fbc045ba';ctx.lineWidth=2.5;
+        ctx.beginPath();ctx.ellipse(x,y,gate.radius*scale,gate.radius*scale*camera.tilt,0,0,Math.PI*2);ctx.stroke();
+      }
+    }
+    if(!['penalty','free-kick'].includes(state.practice.id))drawSpot(ctx,camera,state.practice.target,elapsed);
+  }
   const players = [...state.players].sort((a, b) => a.y - b.y);
+  // Fade a foreground body only when it actually masks the carrier in projection.
+  const focus = active && state.onPitch && state.phase==='live' ? fieldToScreen(camera,active.x,active.y) : null;
+  const radius = focus ? playerRadius(camera,true,active.y) : 1;
   for (const p of players) {
+    if (focus && p!==active && p.y>=active.y && p.y-active.y<6 && Math.abs(p.x-active.x)<3) {
+      const [x,y]=fieldToScreen(camera,p.x,p.y);
+      const separation=Math.hypot((x-focus[0])/radius,(y-focus[1])/(radius*2.35));
+      ctx.globalAlpha=clamp(.24+separation*.59,.42,1);
+    }
     drawAthlete(ctx, camera, p, user, elapsed,
       p.side === 'home' ? teams.homeShirt : teams.awayShirt,p.id===ACTIVE_ID && state.onPitch,
       p.id===ACTIVE_ID && aim?.kind==='shot', state.ball?.ownerId===p.id);
+    ctx.globalAlpha=1;
   }
   if (state.ball && state.phase === 'live') drawBall(ctx, camera, state.ball, elapsed);
   if (active && state.phase === 'live') drawControlMarker(ctx, camera, active);
   if (active && state.phase === 'live' && (state.ball?.ownerId === ACTIVE_ID || aim?.held)) drawAim(ctx, camera, active, aim);
 
+  drawWeather(ctx,stadium,elapsed,camera,camera.prefs);
+  radar(ctx,camera,state,teams);
   if (flash?.kind === 'goal' && elapsed - flash.at < 920) {
     ctx.strokeStyle = 'rgba(220,255,140,' + (1 - (elapsed - flash.at) / 920) * .65 + ')';
     ctx.lineWidth = 8;
@@ -436,6 +299,7 @@ const MARKUP = `
     </div>
     <button class="match-icon match-events-toggle" type="button" data-match="events" aria-expanded="false" aria-label="Ход матча и статистика">${ICON.events}</button>
   </div>
+  <button class="match-quiet match-auto" type="button" data-match="autopilot" hidden>Взять управление</button>
   <div class="match-context">
     <div class="match-pill"><span data-match="status"></span><span class="match-direction" data-match="direction"></span></div>
     <div class="match-player-readout"><b data-match="rating">6.2</b><span data-match="player-name"></span></div>
@@ -454,6 +318,7 @@ const MARKUP = `
   <div class="match-replay" data-match="replay" hidden><span data-match="replay-title">Повтор</span><button class="match-quiet" data-match="replay-skip" type="button">Пропустить</button></div>
   <aside class="match-panel" data-match="panel" aria-label="Ход матча и статистика" hidden>
     <header><h2>Ход матча</h2><button class="match-quiet" type="button" data-match="close-events" aria-label="Закрыть ход матча">×</button></header>
+    <p class="match-ground" data-match="ground"></p>
     <ol class="match-feed" data-match="feed"></ol>
     <dl class="match-mini-stats" data-match="stats"></dl>
   </aside>
@@ -474,7 +339,11 @@ const MARKUP = `
         ${ICON.sprint}<strong>Спринт</strong><small class="match-key">Shift</small>
       </button>
     </div>
+    <div class="match-modifier" data-match="modifier" hidden></div>
     <div class="match-actions" aria-label="Действия">
+      <button class="match-control match-feint" data-control="skill" type="button">
+        ${ICON.sprint}<strong>Финт</strong><small class="match-key">F</small>
+      </button>
       <button class="match-control match-through" data-control="through" type="button">
         ${ICON.arrow}<strong>На ход</strong><small class="match-key">Z</small>
       </button>
@@ -511,6 +380,13 @@ const MARKUP = `
             <option value="off">Выключена</option>
           </select>
         </label>
+        <label class="match-setting">Игра соперника
+          <select data-pref="difficulty">
+            <option value="learn">Больше времени</option>
+            <option value="normal">Стандарт</option>
+            <option value="press">Усиленный прессинг</option>
+          </select>
+        </label>
         <button class="match-quiet" type="button" data-match="vibration" aria-pressed="true"></button>
         <button class="match-quiet" type="button" data-match="fullscreen" hidden>На весь экран</button>
         <button class="match-quiet" type="button" data-match="exit">Сохранить и выйти</button>
@@ -522,12 +398,49 @@ const MARKUP = `
             <i class="match-settings-stick"></i>
             <i class="match-settings-buttons"></i>
           </div>
+          <label class="match-setting">Ведущая рука <select data-pref="hand"><option value="right">Правая</option><option value="left">Левая</option></select></label>
+          <label class="match-setting">Стик <select data-pref="stickMode"><option value="fixed">Закреплён</option><option value="floating">Плавающий</option></select></label>
+          <label class="match-setting">Стик ближе к центру <input type="range" min="0" max="75" step="1" data-pref="stickX"></label>
+          <label class="match-setting">Стик выше <input type="range" min="0" max="85" step="1" data-pref="stickY"></label>
+          <label class="match-setting">Видимость стика <input type="range" min="35" max="100" step="1" data-pref="stickOpacity"></label>
+          <label class="match-setting">Мёртвая зона <input type="range" min="2" max="32" step="1" data-pref="deadZone"></label>
           <label class="match-setting">Размер стика <input type="range" min="75" max="125" step="5" data-pref="stickSize"></label>
           <label class="match-setting">Чувствительность <input type="range" min="65" max="140" step="5" data-pref="sensitivity"></label>
           <label class="match-setting">Кнопки ближе к центру <input type="range" min="0" max="40" step="4" data-pref="buttonsX"></label>
           <label class="match-setting">Кнопки выше <input type="range" min="0" max="48" step="4" data-pref="buttonsY"></label>
           <label class="match-setting">Видимость кнопок <input type="range" min="40" max="100" step="5" data-pref="buttonsOpacity"></label>
         </div>
+      </details>
+      <details class="match-control-settings">
+        <summary>Камера и мини-карта</summary>
+        <div class="match-settings-fields">
+          <label class="match-setting">Камера <select data-pref="camera">
+            <option value="dynamic">Динамическая</option><option value="broadcast">Трансляция</option>
+            <option value="close">У футболиста</option><option value="tactical">Тактическая</option>
+            <option value="classic">Аркадная</option></select></label>
+          <label class="match-setting">Приближение <input type="range" min="75" max="145" step="5" data-pref="zoom"></label>
+          <label class="match-setting">Мини-карта · 0 выключает <input type="range" min="0" max="100" step="5" data-pref="radar"></label>
+        </div>
+      </details>
+      <details class="match-control-settings">
+        <summary>Графика и звук</summary>
+        <div class="match-settings-fields">
+          <label class="match-setting">Качество <select data-pref="quality"><option value="high">Высокое</option><option value="standard">Обычное</option><option value="eco">Энергосбережение</option></select></label>
+          <label class="match-setting">Зрители <select data-pref="crowd"><option value="full">Все трибуны</option><option value="low">Упрощённо</option><option value="off">Без публики</option></select></label>
+          <label class="match-setting">Кадров в секунду <select data-pref="fps"><option value="60">До 60</option><option value="30">До 30</option></select></label>
+          <label class="match-setting">Тени <input type="checkbox" data-pref="shadows"></label>
+          <label class="match-setting">Звук стадиона <input type="range" min="0" max="100" step="5" data-pref="stadiumVolume"></label>
+          <label class="match-setting">Эффекты <input type="range" min="0" max="100" step="5" data-pref="fxVolume"></label>
+          <label class="match-setting">Музыка меню <input type="range" min="0" max="100" step="1" data-pref="musicVolume"></label>
+        </div>
+      </details>
+      <details class="match-control-settings">
+        <summary>Жесты и приёмы</summary>
+        <p>Настройка «Игра соперника» меняет скорость принятия решений и время до отбора. Она действует только при ручном управлении в матче.</p>
+        <p>Легко наклони стик для ведения. На краю ускоряйся. Перед пасом укажи направление. Кольцо под партнёром показывает адресата.</p>
+        <p>Удерживай удар для силы. Сдвинь палец с кнопки вверх для переброса, влево для подкрутки, вправо для сильного удара, вниз для точного. Уведи палец на два диаметра, чтобы отменить действие.</p>
+        <p>Нажми «Финт» для обводки, удерживай для защиты корпусом, потяни вверх для прокидывания, в сторону для ложного замаха. Без мяча удерживай «Пас мне» для стенки. В защите удерживай «Назад», чтобы перекрыть линию паса.</p>
+        <p>На клавиатуре движение WASD или стрелками, пробел для паса или отбора, X для удара или прессинга, Z для паса на ход или сдерживания, C для подачи или подката, F для финта или забегания, Shift для ускорения.</p>
       </details>
       <p class="match-modal-guide">
         <span>Стиком смени адресата передачи. «В ноги» и «На ход» — разные команды. Удерживай удар для силы. Стик у края включает спринт, если он включён в настройках.</span>
@@ -538,7 +451,7 @@ const MARKUP = `
 </section>`;
 
 const CONTROL_KEYS = {
-  Space: 'pass', KeyZ: 'through', KeyX: 'shot', KeyC: 'cross', ShiftLeft: 'sprint', ShiftRight: 'sprint',
+  KeyF:'skill', Space: 'pass', KeyZ: 'through', KeyX: 'shot', KeyC: 'cross', ShiftLeft: 'sprint', ShiftRight: 'sprint',
 };
 const MOVE_KEYS = {
   KeyW: [0, -1], ArrowUp: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0],
@@ -546,6 +459,7 @@ const MOVE_KEYS = {
 };
 const PREF_KEY = 'extra-time-match-prefs';
 const CONTROL_RANGES = {
+  musicVolume:[28,0,100],zoom:[100,75,145], radar:[84,0,100], deadZone:[12,2,32],stickOpacity:[88,35,100],stickX:[14,0,75],stickY:[14,0,85],stadiumVolume:[76,0,100],fxVolume:[90,0,100],
   stickSize: [100, 75, 125], sensitivity: [100, 65, 140],
   buttonsX: [0, 0, 40], buttonsY: [0, 0, 48], buttonsOpacity: [90, 40, 100],
 };
@@ -565,7 +479,7 @@ function flags(match) {
     (ball.x - user.x) * ball.vx + (ball.y - user.y) * ball.vy < 0 && !flight.offside?.includes(ACTIVE_ID);
   return {
     owner: owner?.id ?? null,
-    active: match.phase === 'live' && !match.episode?.outcome && !match.practice?.completed && !match.practice?.stageComplete,
+    active: match.phase === 'live' && !match.episode?.outcome && !match.practice?.completed && !match.practice?.stageComplete && !match.practice?.retry,
     own: owner?.id === ACTIVE_ID,
     teammate: Boolean(owner && owner.id !== ACTIVE_ID && owner.side === match.ownSide),
     opponent: Boolean(owner && owner.side !== match.ownSide),
@@ -579,7 +493,8 @@ function preferences() {
   try {
     saved = JSON.parse(localStorage.getItem(PREF_KEY)) || {};
   } catch { /* Invalid preferences can be replaced while playing. */ }
-  const prefs = {audio:true, vibration:true, autosprint:true, ...saved};
+  const prefs = {camera:"dynamic",quality:"standard",shadows:true,crowd:"full",fps:"60",hand:"right",stickMode:"fixed",audio:true, vibration:true, autosprint:true, ...saved};
+  prefs.difficulty = ['learn','press'].includes(saved.difficulty) ? saved.difficulty : 'normal';
   prefs.aim = ['target','guide','off'].includes(saved.aim) ? saved.aim : saved.assistance === false ? 'off' : 'target';
   for (const [key, [initial, min, max]] of Object.entries(CONTROL_RANGES)) {
     prefs[key] = Number.isFinite(saved[key]) ? clamp(saved[key], min, max) : initial;
@@ -643,16 +558,20 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   const homeClub = (ownIsHome ? clubs?.own : clubs?.opp) || match.home;
   const awayClub = (ownIsHome ? clubs?.opp : clubs?.own) || match.away;
   const homeShirt = mainColor(homeClub, '#6dba42');
-  const awayShirt = safeColor(awayClub?.awayColor, '#f3edc6');
-  const teams = {homeShirt, awayShirt, venue:(homeClub?.strength ?? 65) >= 66 ? 'arena' : 'local'};
+  const awayShirt = awayKit(homeShirt,awayClub);
+  const teams = {homeClub,awayClub,homeShirt, awayShirt, venue:(homeClub?.strength ?? 65) >= 66 ? 'arena' : 'local'};
   const lookup = (name) => element(root, '[data-match="' + name + '"]');
   const view = element(root, '.match-view');
   const canvas = lookup('canvas');
   const ctx = canvas.getContext('2d', {alpha:false});
-  const stadium = ctx && stadiumSurface(teams);
-  const audio = new MatchAudio();
-  const camera = { x: W / 2, y: H / 2, scale: 0, width: 0, height: 0, dpr: 1 };
   const prefs = preferences();
+  let stadium = ctx && stadiumSurface(teams,match,prefs);
+  const audio = new MatchAudio();
+  const venue=stadium?.venue;
+  if (venue) setText(lookup('ground'),[venue.label, venue.attendance.toLocaleString('ru-RU')+' зрителей',
+    ({clear:'Ясно',rain:'Дождь',cloudy:'Облачно',snow:'Снег'})[venue.weather],
+    ({morning:'Утро',day:'День',evening:'Вечер',night:'Ночь'})[venue.light]].join(' · '));
+  const camera = { x: W / 2, y: H / 2, scale: 0, width: 0, height: 0, dpr: 1 };
   const keyInputs = new Set();
   const controlButtons = Object.fromEntries([...root.querySelectorAll('[data-control]')].map(button => [button.dataset.control, button]));
   const holds = new Map();
@@ -662,7 +581,7 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     'deck', 'intermission', 'intermission-label', 'intermission-title', 'drill', 'drill-title', 'drill-step',
     'drill-hint', 'drill-next', 'retry', 'panel', 'stick', 'knob', 'action-icon', 'action-label',
     'stamina', 'modal', 'audio', 'vibration', 'events', 'fullscreen', 'modal-title',
-    'autosprint','restart','replay','replay-title','replay-skip',
+    'modifier','autopilot','autosprint','restart','replay','replay-title','replay-skip',
   ].map(name => [name, lookup(name)]));
   const prefFields = [...view.querySelectorAll('[data-pref]')];
   const now = () => performance.now();
@@ -736,7 +655,7 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   function resize() {
     const bounds = canvas.getBoundingClientRect();
     const { width, height } = bounds;
-    const dpr = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(2700000 / Math.max(1, width * height)));
+    const dpr = Math.min(prefs.quality==='eco'?1:2, window.devicePixelRatio || 1, Math.sqrt((prefs.quality==='high'?3300000:1800000) / Math.max(1, width * height)));
     if (width <= 0 || height <= 0 || (width === camera.width && height === camera.height && dpr === camera.dpr)) return;
     if (camera.width && (Math.abs(width-camera.width)>2 || Math.abs(height-camera.height)>2)) resetInputs();
     Object.assign(camera, { width, height, dpr });
@@ -794,7 +713,7 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   function updateUi(ts) {
     const state = flags(match);
     const practice = match.practice;
-    const active = state.active && replay?.started == null;
+    const active = state.active && !match.autopilot && replay?.started == null;
     const canKick = state.own || Boolean(state.incoming);
     const currentAction = canKick ? 'pass' : state.teammate ? 'request' : 'tackle';
     const feedToken = [match.events.length, match.events.at(-1)?.text].join('\0');
@@ -812,7 +731,8 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
         (state.own ? 'Мяч у вас' : state.incoming ? 'Пас к вам' : 'Вы на поле') :
         match.onPitch ? 'Идёт матч' : match.sentOff != null ? 'Вы удалены' :
           match.selection.role === 'unavailable' ? 'Вы вне заявки' : 'Вы в запасе';
-    const alert = flash && ts - flash.at < 1250 ? MATCH_EVENTS[flash.kind] || '' : '';
+    const alert = flash && ts - flash.at < (flash.kind==='goal'?2500:1250) ?
+      (flash.kind==='goal' && match.goals.length ? 'ГОЛ · '+match.goals.at(-1).minute+'′ '+match.goals.at(-1).scorerName : MATCH_EVENTS[flash.kind] || '') : '';
     const clock = practice ? '' : pos(match.minute) + '′';
     const rating = Number(match.rating || 6).toFixed(1);
     const score = (match.homeScore || 0) + ':' + (match.awayScore || 0);
@@ -821,7 +741,8 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     const stamina = Math.round(match.stamina ?? 100);
     const episode = match.episode?.notice || (entryHint ? 'Откройся за спину крайнему защитнику' : '');
     const canDefend = state.opponent && !state.setPiece;
-    const token = [status, score, clock, rating, active, match.phase, alert, match.attackDir, currentAction, canKick, canDefend,
+    const canSlide=canDefend && activePlayer() && Math.hypot(activePlayer().x-match.ball.x,activePlayer().y-match.ball.y)<=7;
+    const token = [canSlide,match.autopilot,state.setPiece,status, score, clock, rating, active, match.phase, alert, match.attackDir, currentAction, canKick, canDefend,
       hasEvent, episode, stamina, practice?.step, practice?.stageComplete, practice?.completed, practice?.feedback].join('\0');
     if (token === previousVisuals) return;
     previousVisuals = token;
@@ -841,15 +762,23 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     ui.stamina.style.width = stamina + '%';
     ui.stamina.parentElement.dataset.low = String(stamina < 26);
 
+    ui.autopilot.hidden = !['auto','full'].includes(match.mode) || match.phase!=='live' || !match.onPitch;
+    setText(ui.autopilot,match.autopilot?'Взять управление':'Автоигра');
     ui.deck.hidden = !active;
+    setText(controlButtons.through.querySelector('strong'),state.teammate?'На ход мне':'На ход');
+    setText(controlButtons.cross.querySelector('strong'),canDefend?'Подкат':state.teammate?'Навес мне':'Навес');
+    setText(controlButtons.skill.querySelector('strong'),canDefend?'Назад':state.teammate?'Рывок':'Финт');
+    controlButtons.skill.hidden=Boolean(state.setPiece)||!(canDefend||state.teammate||state.own);
     updatePassIcon(currentAction);
     controlButtons.sprint.hidden = prefs.autosprint;
-    controlButtons.through.hidden = !canKick;
+    controlButtons.through.hidden = !canKick && !state.teammate;
     controlButtons.contain.hidden = !canDefend;
     controlButtons.shot.hidden = !canKick;
-    controlButtons.cross.hidden = !state.own;
+    controlButtons.cross.hidden = !state.own && !state.teammate && !canSlide;
     controlButtons.press.hidden = !canDefend;
-    const canUsePrimary = canKick || state.teammate || canDefend;
+    const penalty=state.setPiece==='penalty'&&state.own;
+    if(penalty)controlButtons.cross.hidden=controlButtons.through.hidden=true;
+    const canUsePrimary = (canKick || state.teammate || canDefend)&&!penalty;
     controlButtons.pass.disabled = !canUsePrimary;
     controlButtons.pass.hidden = !canUsePrimary;
     ui['intermission'].hidden = Boolean(practice) || match.phase === 'live';
@@ -865,6 +794,7 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     }
     ui.drill.hidden = !practice;
     if (practice) {
+      if(practice.retry)ui.deck.hidden=true;
       const stages = practice.total || practice.passed?.length || 8;
       setText(ui['drill-step'], onPracticeStep ? 'ПЕРСОНАЛЬНАЯ ТРЕНИРОВКА' : practice.completed ? 'ТРЕНИРОВКА' : 'УПРАЖНЕНИЕ ' + (practice.step + 1) + ' / ' + stages);
       setText(ui['drill-title'], practice.completed ? 'Тренировка завершена' : practice.label || 'Управление футболистом');
@@ -875,7 +805,7 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   }
 
   function updateDrive() {
-    const active = !paused && replay?.started == null && !document.hidden && flags(match).active;
+    const active = !paused && !match.autopilot && replay?.started == null && !document.hidden && flags(match).active;
     direction = active ? inputDirection() : [0, 0];
     const own = match.ball?.ownerId === ACTIVE_ID;
     const threshold = own ? .97 : .91;
@@ -901,6 +831,7 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
 
   function resetStick() {
     stickId = null;
+    ui.stick.style.transform='';
     stickVector = [0, 0];
     stickTravel = 0;
     sprintSince = null;
@@ -917,6 +848,7 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
       controlButtons[action].dataset.engaged = 'false';
     }
     holds.clear();
+    ui.modifier.hidden=true;
     charge = null;
     queuedKick = null;
     const user = activePlayer();
@@ -926,10 +858,14 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
 
   function startHold(action, identity) {
     const state = flags(match);
-    if (paused || replay?.started != null || !state.active || holds.has(action)) return;
+    if (paused || match.autopilot || replay?.started != null || !state.active || holds.has(action)) return;
     const canKick = state.own || Boolean(state.incoming);
-    const kind = action === 'pass' && !canKick ? (state.teammate ? 'request' : state.opponent ? 'tackle' : null) :
+    const kind = action==='skill' ? (state.own?'feint':state.teammate?'run':state.opponent?'home':null) :
+      action==='cross' && state.opponent?'slide':
+      state.teammate && (action==='cross'||action==='through') ? 'request' :
+      action === 'pass' && !canKick ? (state.teammate ? 'request' : state.opponent ? 'tackle' : null) :
       action === 'shot' && state.opponent ? 'press' : action;
+    if(state.setPiece==='penalty'&&state.own&&kind!=='shot')return;
     if (!kind || state.setPiece && !canKick && !state.teammate && action !== 'sprint' ||
       (['shot','through'].includes(kind) && !canKick) || (kind === 'cross' && !state.own) ||
       (['press','contain'].includes(kind) && !state.opponent)) return;
@@ -948,6 +884,8 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     controlButtons[action].dataset.engaged = 'false';
     controlButtons[action].style.removeProperty('--charge');
     if (charge === hold) charge = null;
+    ui.modifier.hidden=true;
+    if(hold.cancel)return;
     if (hold.kind === 'contain') {
       updateDrive();
       return;
@@ -960,9 +898,16 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     }
     if (hold.incoming ? !state.own && state.incoming !== hold.incoming : hold.owner !== state.owner) return;
     if (hold.kind === 'request') {
-      if (requestPass(match)) checkpoint();
+      if (requestPass(match, action==='pass' && now()-hold.at>360 ? 'return' : action)) checkpoint();
       return;
     }
+    if (hold.kind==='feint') {
+      feintPlayer(match,hold.modifier||(now()-hold.at>360?'shield':'cut'));return;
+    }
+    if (hold.kind==='run'||hold.kind==='home') {
+      supportRun(match, hold.kind==='home'&&now()-hold.at>360?'cover':hold.kind);return;
+    }
+    if (hold.kind==='slide') {slidePlayer(match);return;}
     if (hold.kind === 'tackle' || hold.kind === 'press') {
       (hold.kind === 'tackle' ? tacklePlayer : pressPlayer)(match);
       return;
@@ -972,8 +917,8 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     const kind = hold.kind;
     const releaseDirection = inputDirection();
     const hasAim = Math.hypot(...releaseDirection) >= .16;
-    const shot = { kind, power, direction: hasAim ? releaseDirection : [0, 0], expires: now() + 225 };
-    if (kickAction(match, shot.kind, ...shot.direction, shot.power)) checkpoint();
+    const shot = { kind, power, modifier:hold.modifier, direction: hasAim ? releaseDirection : [0, 0], expires: now() + 225 };
+    if (kickAction(match, shot.kind, ...shot.direction, shot.power,shot.modifier)) checkpoint();
     else if (state.own) queuedKick = shot;
   }
 
@@ -983,8 +928,12 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     return clamp(.2+(ts-hold.at)/POWER_TIME*.8,.2,1);
   }
 
+  let lastRender = 0;
   function frame(ts) {
     if (disposed) return;
+    const targetInterval = 1000/(prefs.quality==='eco'?30:Number(prefs.fps)||60);
+    if (ts-lastRender < targetInterval-1) { raf=requestAnimationFrame(frame);return; }
+    lastRender = ts - Math.min(targetInterval/2,Math.max(0,ts-lastRender-targetInterval));
     const dt = clamp((ts - lastTime) / 1000, 0, .066);
     lastTime = ts;
     if (replay && replay.started == null && ts >= replay.when && !paused && !document.hidden) {
@@ -998,7 +947,7 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
       const shot = queuedKick;
       if (shot) {
         if (ts > shot.expires || !flags(match).own) queuedKick = null;
-        else if (kickAction(match, shot.kind, ...shot.direction, shot.power)) {
+        else if (kickAction(match, shot.kind, ...shot.direction, shot.power,shot.modifier)) {
           checkpoint();
           queuedKick = null;
         }
@@ -1036,7 +985,16 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     const active = visualState.players.find(p=>p.id === ACTIVE_ID);
     let aim = null;
     const vector = direction && Math.hypot(...direction) >= .16 ? direction : null;
-    if (charge) {
+    const intent = [...holds.values()].find(v=>v.kind!=='sprint');
+    if (intent) {
+      const elapsed=ts-intent.at;
+      const hint=intent.cancel?'Отмена':({curl:'Подкрутка',chip:'Переброс',power:'Силовой',precision:'На точность',push:'Прокинуть',fake:'Ложный замах'})[intent.modifier]||
+        (intent.kind==='shot'?'↑ Переброс   ← Кручёный   ↓ Точный   → Сильный':
+          elapsed>360?({feint:'Защита корпусом',home:'Закрыть пас',request:intent===holds.get('pass')?'Стенка':''})[intent.kind]:'');
+      ui.modifier.hidden=!hint;
+      if(hint)setText(ui.modifier,hint);
+    }
+    if (charge && !charge.cancel) {
       const power = actionPower(charge,ts);
       const key = charge.kind;
       controlButtons[key].style.setProperty('--charge', Math.round(power * 100) + '%');
@@ -1071,15 +1029,24 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     const [x, y] = normalized(rawX, rawY);
     const capped = Math.min(Math.hypot(x, y), 1);
     stickTravel = capped;
-    const throttle = (capped < .13 ? 0 : (capped - .13) / .87) ** (100 / prefs.sensitivity);
+    const dead=prefs.deadZone/100;
+    const throttle = (capped < dead ? 0 : (capped - dead) / (1-dead)) ** (100 / prefs.sensitivity);
     const factor = capped ? throttle / capped : 0;
     stickVector = [x * factor, y * factor];
     ui.knob.style.transform = 'translate(' + (x * radius * .85) + 'px,' + (y * radius * .85) + 'px)';
     event.preventDefault();
   }
 
-  listen(ui.stick, 'pointerdown', (event) => {
+  listen(view, 'pointerdown', (event) => {
+    if (ui.deck.hidden || event.target.closest('button,dialog,.match-panel') || match.autopilot) return;
+    if (prefs.stickMode==='fixed' && !ui.stick.contains(event.target))return;
+    if (prefs.stickMode==='floating' && (event.clientY<camera.height*.48 ||
+      (prefs.hand==='left'?camera.width-event.clientX:event.clientX)>camera.width*.44))return;
     if (stickId !== null || event.button > 0 || paused || !flags(match).active) return;
+    if(prefs.stickMode==='floating'){
+      const b=ui.stick.getBoundingClientRect();
+      ui.stick.style.transform='translate('+(event.clientX-b.left-b.width/2)+'px,'+(event.clientY-b.top-b.height/2)+'px)';
+    }
     stickId = event.pointerId;
     ui.stick.dataset.engaged = 'true';
     capture(ui.stick, event);
@@ -1096,8 +1063,21 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     listen(button, 'pointerdown', (event) => {
       if (event.button > 0 || button.disabled) return;
       startHold(action, event.pointerId);
+      const held=holds.get(action);
+      if(held?.id===event.pointerId){held.x=event.clientX;held.y=event.clientY;held.size=button.offsetWidth;}
       capture(button, event);
     }, { passive: false });
+    listen(button, 'pointermove', (event)=>{
+      const held=holds.get(action);
+      if(!held || held.id!==event.pointerId)return;
+      const dx=event.clientX-held.x, dy=event.clientY-held.y;
+      const displacement=Math.hypot(dx,dy)/held.size;
+      held.cancel=displacement>1.65;
+      const vertical=Math.abs(dy)>Math.abs(dx);
+      held.modifier=displacement<.36?null:held.kind==='shot'?
+        (vertical?(dy<0?'chip':'precision'):(dx<0?'curl':'power')):
+        held.kind==='feint'?(vertical&&dy<0?'push':'fake'):null;
+    });
     listen(button, 'pointerup', (event) => finishHold(action, event.pointerId));
     for (const name of ['pointercancel', 'lostpointercapture']) {
       listen(button, name, (event) => finishHold(action, event.pointerId, true));
@@ -1123,11 +1103,20 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     ui.fullscreen.hidden = !(view.requestFullscreen || view.webkitRequestFullscreen);
     setText(ui.fullscreen, fullScreenElement() ? 'Выйти из полного экрана' : 'На весь экран');
     match.aimAssist = prefs.aim !== 'off';
+    match.difficulty = prefs.difficulty;
     view.style.setProperty('--stick-size', (prefs.stickSize / 100).toFixed(2));
     view.style.setProperty('--buttons-x', prefs.buttonsX + 'px');
     view.style.setProperty('--buttons-y', prefs.buttonsY + 'px');
     view.style.setProperty('--buttons-opacity', prefs.buttonsOpacity / 100);
-    for (const field of prefFields) if (field.value !== String(prefs[field.dataset.pref])) field.value = prefs[field.dataset.pref];
+    view.dataset.hand=prefs.hand;
+    view.style.setProperty('--stick-opacity',prefs.stickOpacity/100);
+    view.style.setProperty('--stick-x',prefs.stickX+'px');
+    view.style.setProperty('--stick-y',prefs.stickY+'px');
+    audio.setLevels?.(prefs,match.weather,stadium?.venue);
+    for(const field of prefFields) {
+      if(field.type==='checkbox')field.checked=Boolean(prefs[field.dataset.pref]);
+      else if(field.value!==String(prefs[field.dataset.pref]))field.value=prefs[field.dataset.pref];
+    }
   }
 
   function closePanel() {
@@ -1193,6 +1182,11 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   });
   listen(window, 'pagehide', checkpoint);
 
+  listen(ui.autopilot,'click',()=>{
+    resetInputs();
+    setAutopilot(match,!match.autopilot);
+    checkpoint();updateUi(now());
+  });
   listen(view,'contextmenu',event=>event.preventDefault());
   listen(window,'orientationchange',resetInputs);
   listen(ui.restart,'click',()=>onRestart?.());
@@ -1241,7 +1235,10 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   });
   for (const field of prefFields) {
     listen(field, 'input', () => {
-      prefs[field.dataset.pref] = field.type === 'range' ? Number(field.value) : field.value;
+      prefs[field.dataset.pref] = field.type === 'checkbox' ? field.checked : field.type === 'range' ? Number(field.value) : field.value;
+      if(['quality','crowd'].includes(field.dataset.pref)) {
+        stadium=stadiumSurface(teams,match,prefs);resize();
+      }
       persistPreferences(prefs);
       refreshSettings();
     });
@@ -1260,7 +1257,7 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
   });
   for (const name of ['fullscreenchange', 'webkitfullscreenchange']) listen(document, name, refreshSettings);
 
-  if (prefs.audio) {
+  if (prefs.audio && !audio.activate) {
     const armAudio = () => {
       if (prefs.audio && !audio.enabled) audio.toggle();
     };
@@ -1268,6 +1265,7 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
     listen(document, 'keydown', armAudio, { once: true });
   }
   refreshSettings();
+  if(prefs.audio)audio.activate?.();
   resize();
   updateUi(now());
   if (match.phase === 'fulltime') checkpoint();

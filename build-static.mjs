@@ -6,6 +6,7 @@ const modules = [
   'index.html', 'styles.css', 'match.css', 'app.js', 'career.js',
   'match.js', 'pitch-view.js', 'match-art.js', 'match-audio.js', 'world.js',
   'competitions.js', 'economy.js', 'social.js',
+  'athlete-editor.js', 'camera.js', 'venue.js', 'pyramid.js', 'phone.js', 'phone-art.js', 'phone.css', 'slots.js', 'slots.css',
 ];
 const assetFiles = [
   'mark.svg', 'career-hero.webp', 'kickoff-night.webp', 'player-portrait.webp',

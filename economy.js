@@ -1,5 +1,5 @@
 const DAY = 86400000;
-const CURRENCY = 'кр.';
+const CURRENCY = 'EUR';
 const OPENING_GOAL = 'home';
 const BONUS_NAMES = {
   debut: 'Дебют',
@@ -8,10 +8,28 @@ const BONUS_NAMES = {
   performance: 'Выполнение задания тренера',
 };
 const HOUSING = [
+  { id: 'room', title: 'Комната в общежитии', description: 'Общая кухня и ванная. Есть где переночевать после переезда.', price: 35, weekly: 18, recovery: 1 },
   { id: 'temporary', title: 'Временная квартира', description: 'Гибкий срок. Бытовая усталость после матча уменьшается на 1.', price: 85, weekly: 35, recovery: 1 },
   { id: 'lease', title: 'Долгосрочная аренда', description: 'Устойчивый режим. Бытовая усталость после матча уменьшается на 3.', price: 330, weekly: 60, recovery: 3 },
   { id: 'near-base', title: 'Жильё рядом с базой', description: 'Меньше времени в дороге. Бытовая усталость после матча уменьшается на 5.', price: 670, weekly: 95, recovery: 5 },
-  { id: 'own-home', title: 'Собственное жильё', description: 'Свой дом без недельной аренды. Усталость после матча уменьшается на 5.', price: 14_500, weekly: 0, recovery: 5, permanent: true },
+  { id: 'own-home', title: 'Своя квартира', description: 'Окна выходят во двор. Больше не нужно продлевать аренду.', price: 14_500, weekly: 24, recovery: 5, permanent: true },
+  { id: 'penthouse', title: 'Апартаменты', description: 'Панорамный вид, зона для растяжки и домовая охрана.', price: 37_000, weekly: 65, recovery: 6, permanent: true },
+  { id: 'country', title: 'Дом за городом', description: 'Тишина, сад и чистый воздух. С машиной дорога до базы меньше утомляет.', price: 65_000, weekly: 95, recovery: 7, permanent: true },
+  { id: 'villa', title: 'Вилла с бассейном', description: 'Бассейн для занятий после нагрузок, сауна и небольшой зал.', price: 145_000, weekly: 185, recovery: 8, permanent: true },
+  { id: 'estate', title: 'Особняк с полем', description: 'Свой тренировочный комплекс, охрана и гостевой дом.', price: 395_000, weekly: 465, recovery: 9, permanent: true },
+];
+export const CARS = [
+  { id:'zip', title:'Zip 01', series:'Бюджетная', description:'Подержанная малолитражка. До базы без пересадок.', price:590, weekly:16, color:'#6bc1fe', recovery:1 },
+  { id:'metro', title:'Forma S', series:'Городская', description:'Тихий компактный гибрид для города.', price:3_800, weekly:25, color:'#96efc5', recovery:1 },
+  { id:'executive', title:'Verona LX', series:'Бизнес-класс', description:'Просторный салон и мягкая подвеска для долгих поездок.', price:18_900, weekly:70, color:'#b6c2da', recovery:2 },
+  { id:'trail', title:'Sierra 4×4', series:'Внедорожник', description:'Удобное место для экипировки и комфорт на загородной дороге.', price:32_400, weekly:110, color:'#ebba5a', recovery:2 },
+  { id:'corsa', title:'Vela GT', series:'Спорткар', description:'Низкая посадка, яркая внешность. Фото в «Пульсе» заметят подписчики.', price:78_500, weekly:195, color:'#ff5555', recovery:1 },
+  { id:'wave', title:'Tempesta V12', series:'Суперкар', description:'Коллекционное купе. Фото привлечёт много внимания, особенно после поражения.', price:230_000, weekly:350, color:'#c4ff46', recovery:0 },
+];
+const SERVICES = [
+  {id:'therapy', title:'Физиотерапевт', description:'Сеанс восстановления снимает до 8 единиц усталости. Срок травмы определяет врач.', price:260, recovery:8},
+  {id:'diet', title:'Диетолог', description:'План питания даёт 2 дополнительных пункта восстановления в каждом матче на 28 дней.', price:490, days:28},
+  {id:'charity', title:'Мячи для школы', description:'Подарить 12 мячей юным игрокам. Клуб покажет акцию в «Пульсе». Один раз за сезон.', price:380},
 ];
 const LESSONS = [
   { id: 'cross', title: 'Подачи со специалистом', description: 'Доведи навес до партнёра в тренировке. Улучшает навес и точность передач.', skill: 'passing', stage: 'cross', price: 170 },
@@ -25,14 +43,18 @@ const BOOTS = [
   { id: 'red', title: 'Красные бутсы', description: 'Красный верх и светлая подошва. Видны на поле.', price: 125 },
 ];
 const AGENTS = [
-  { id: 'scout', title: 'Подбор клуба', description: 'Агент разберёт требования клубов к твоей позиции и поможет договориться об условиях ближайшего окна.', price: 160 },
+  { id: 'scout', title:'Лев Орлов', description:'Развитие молодых игроков. Поиск вариантов, небольшой запас на торг. Без комиссии.', price:160, commission:0, edge:.08 },
+  { id:'deal', title:'Мира Вега', description:'Специалист по зарплате. Больше возможностей для торга с сильными клубами.', price:420, commission:4, edge:.2 },
+  { id:'loan', title:'Артур Рэй', description:'Сильные позиции в арендах. Для обычного перехода его влияние скромнее.', price:180, commission:2, edge:.06 },
 ];
 const GOALS = [
+  { id:'car', title:'Первая машина', description:'Купить компактный Zip 01.', target:590 },
+  { id:'sport', title:'Спорткар Vela GT', description:'Купить собственный спорткар.', target:78_500 },
   { id: 'home', title: 'Собственное жильё', description: 'Копить на дом в городе клуба.', target: 14_500 },
   { id: 'reserve', title: 'Финансовая подушка', description: 'Сохранить резерв на переезд или спад игрового времени.', target: 4_000 },
 ];
 
-const CATALOG = { housing: HOUSING, lesson: LESSONS, boots: BOOTS, agent: AGENTS, goal: GOALS };
+
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const integer = (value, fallback = 0) => Number.isFinite(value) ? Math.round(value) : fallback;
 const hasOwn = (object, key) => Object.hasOwn(object, key);
@@ -63,7 +85,10 @@ function roleFactor(role) {
 export function calculateWage({ strength = 65, age = 18, role = '', status = 50 } = {}) {
   const ageFactor = clamp(.89 + (integer(age, 18) - 18) * .017, .85, 1.13);
   const careerStatus = clamp(1 + (integer(status, 50) - 50) * .004, .82, 1.2);
-  return Math.max(240, Math.round(((integer(strength, 65) - 48) * 47 + 230) * roleFactor(role) * ageFactor * careerStatus / 5) * 5);
+  const level = integer(strength, 65);
+  const ceiling = 1 + Math.max(0, level - 75) ** 2 / 85;
+  const reputation = 1 + Math.max(0, integer(status, 50) - 65) ** 2 / 540;
+  return Math.max(240, Math.round(((level - 48) * 47 + 230) * roleFactor(role) * ageFactor * careerStatus * ceiling * reputation / 5) * 5);
 }
 
 export function contractBonuses(wage, multiplier = 1) {
@@ -134,7 +159,7 @@ function newFinance(career) {
     version: 1, balance: legacy, lifetimeIncome: legacy,
     ledger, lastPayrollWeek: legacyWeek, legacyWeek, housing: null, homes: [],
     inventory: [], equippedBoots: null, lesson: null, agency: null,
-    goal: OPENING_GOAL, negotiations: [],
+    goal: OPENING_GOAL, negotiations: [], properties: [], garage: [], activeCar: null, services: {},
   };
 }
 
@@ -169,6 +194,17 @@ export function hydrateEconomy(career) {
   state.inventory = [...new Set((Array.isArray(state.inventory) ? state.inventory : []).filter(id => BOOTS.some(item => item.id === id)))];
   state.equippedBoots = state.inventory.includes(state.equippedBoots) ? state.equippedBoots : null;
   state.homes = [...new Set((Array.isArray(state.homes) ? state.homes : []).filter(city => typeof city === 'string' && city.length <= 100))];
+  // Older careers stored just the city of each owned flat. Keep those deeds.
+  const legacyProperties = state.homes.map(city => ({ city, id:'own-home', date:'1970-01-01' }));
+  const unique = (list,key) => [...new Map(list.map(row => [key(row),row])).values()];
+  state.properties = unique((Array.isArray(state.properties) ? state.properties : legacyProperties)
+    .filter(row => row && HOUSING.some(h => h.id===row.id && h.permanent) && validDate(row.date)
+      && typeof row.city==='string' && row.city.length <= 100), row => row.id + ':' + row.city);
+  state.homes = [...new Set(state.properties.map(row => row.city))];
+  state.garage = unique((Array.isArray(state.garage) ? state.garage : [])
+    .filter(row => row && CARS.some(car => car.id===row.id) && validDate(row.date)), row => row.id);
+  if (!state.garage.some(row => row.id === state.activeCar)) state.activeCar = null;
+  if (!state.services || typeof state.services !== 'object' || Array.isArray(state.services)) state.services = {};
   state.goal = GOALS.some(goal => goal.id === state.goal) ? state.goal : OPENING_GOAL;
   state.negotiations = (Array.isArray(state.negotiations) ? state.negotiations : []).filter(item =>
     item && typeof item.offerId === 'string' && validDate(item.date) && ['accepted','counter','withdrawn'].includes(item.status));
@@ -212,13 +248,25 @@ function currentHousing(career, club, date) {
   if (state.housing?.city === city && state.housing.date <= date) {
     return HOUSING.find(item => item.id === state.housing.id) || null;
   }
-  return state.homes.includes(city) ? HOUSING.find(item => item.id === 'own-home') : null;
+  const deed = state.properties.find(row => row.city === city && row.date <= date);
+  return deed ? HOUSING.find(item => item.id === deed.id) : null;
 }
 
 function postExpense(career, entry, operations) {
   const row = debitFinance(career, entry);
   if (row) operations.push(row);
   return row;
+}
+
+function representation(state,date) {
+  const agent = state.agency;
+  return agent && agent.start <= date && agent.expires >= date ? AGENTS.find(row => row.id === agent.id) : null;
+}
+
+function assetCosts(state, week) {
+  return [...state.properties.map(row => ({...row, cost: HOUSING.find(h=>h.id===row.id)?.weekly})),
+    ...state.garage.map(row => ({...row, cost:CARS.find(c=>c.id===row.id)?.weekly}))]
+    .reduce((sum, row) => sum + (!week || financeWeek(row.date)<week ? row.cost || 0 : 0), 0);
 }
 
 export function settleFinanceTo(career, date, { club } = {}) {
@@ -238,10 +286,20 @@ export function settleFinanceTo(career, date, { club } = {}) {
         description: !career.loan ? 'Недельный оклад' : 'Недельный оклад в аренде',
         source: club?.name || career.clubId,
       });
-      if (wage) operations.push(wage);
+      if (wage) {
+        operations.push(wage);
+        postExpense(career, { id:'tax:'+week, type:'tax', amount:-Math.round(terms.wage*.10), date:paymentDate,
+          description:'Игровой налог с оклада · 10%' }, operations);
+        const agent = representation(state,paymentDate);
+        if (agent?.commission) postExpense(career, { id:'agent:'+week,type:'agent',
+          amount:-Math.round(terms.wage*agent.commission/100),date:paymentDate,description:'Комиссия агента · '+agent.commission+'%', source:agent.title }, operations);
+      }
     }
     const housing = currentHousing(career, club, week);
-    if (housing?.weekly && financeWeek(state.housing.date) < week) {
+    const cost = assetCosts(state, week);
+    state.unserved = cost > 0 && !postExpense(career, { id:'maintenance:'+week,type:'maintenance',
+      amount:-cost,date:paymentDate,description:'Обслуживание недвижимости и авто' }, operations);
+    if (housing?.weekly && !housing.permanent && financeWeek(state.housing.date) < week) {
       const paid = postExpense(career, {
         id: 'housing:' + week, type: 'housing', amount: -housing.weekly, date: paymentDate,
         description: 'Недельный платёж · ' + housing.title, source: cityFor(career, club),
@@ -258,12 +316,12 @@ export function settleFinance(career, report, fixture, { club, competition } = {
   const operations = settleFinanceTo(career,date,{club});
   const terms = getContractTerms(career);
   const kind = fixture.kind || report.kind || competition?.kind || 'league';
-  const clubAppearance = !['u21','senior','national','national-u21','national-senior'].includes(kind);
+  const clubAppearance = competition !== 'youth' && !['youth','u21','senior','national','national-u21','national-senior'].includes(kind);
   if (terms && report.minutes > 0 && clubAppearance) {
     const matchId = report.fixtureId || fixture.id;
     const previouslyPlayed = career.reports?.some(item => item.fixtureId !== matchId
       && item.clubId === report.clubId && item.minutes > 0
-      && !['u21','senior','national','national-u21','national-senior'].includes(item.kind || item.competitionKind));
+      && !['youth','u21','senior','national','national-u21','national-senior'].includes(item.kind || item.competitionKind));
     const namedGoals = [
       ['debut', previouslyPlayed ? 0 : 1, 'Дебют за клуб'],
       ['goal', integer(report.goals), 'Бонус за гол'],
@@ -285,7 +343,7 @@ export function settleFinance(career, report, fixture, { club, competition } = {
 }
 
 function activeAgency(career, date = dateFor(career)) {
-  return (ensureEconomy(career).agency?.expires || '') >= date;
+  return Boolean(representation(ensureEconomy(career),date));
 }
 
 export function getLifeOptions(career, club) {
@@ -295,11 +353,14 @@ export function getLifeOptions(career, club) {
   return {
     housing: HOUSING.map(item => ({
       ...item, active: item.id === housing?.id,
-      owned: item.permanent && state.homes.includes(cityFor(career, club)),
+      owned: item.permanent && state.properties.some(p => p.city===cityFor(career,club) && p.id===item.id),
     })),
+    car: CARS.map(item => ({ ...item, owned: state.garage.some(row=>row.id === item.id), active:state.activeCar === item.id })),
+    service: SERVICES.map(item => ({ ...item, active: item.id==='therapy' ? state.services.therapy===financeWeek(date)
+      : item.id==='charity' ? state.services.charity===career.season : state.services.diet>=date })),
     lesson: LESSONS.map(item => ({ ...item, active: state.lesson?.id === item.id })),
     boots: BOOTS.map(item => ({ ...item, owned: state.inventory.includes(item.id), active: state.equippedBoots === item.id })),
-    agent: AGENTS.map(item => ({ ...item, active: activeAgency(career,date), until: state.agency?.expires || null })),
+    agent: AGENTS.map(item => ({ ...item, active: activeAgency(career,date) && state.agency.id===item.id, until: state.agency?.expires || null })),
     goal: GOALS.map(item => ({ ...item, active: state.goal === item.id })),
   };
 }
@@ -312,7 +373,9 @@ export function getPurchaseQuote(career, type, id, club) {
   let reason = '';
   if (!option || type === 'goal') reason = 'Не удалось найти выбранную покупку.';
   else if (career.activeMatch) reason = 'К покупке можно вернуться после матча.';
-  else if (option.active || (type === 'boots' && option.owned)) reason = 'Уже приобретено.';
+  else if (option.active || (['boots','car'].includes(type) && option.owned)) reason = 'Уже приобретено.';
+  else if (type === 'agent' && activeAgency(career)) reason = 'Уже есть агент.';
+  else if (type === 'service' && id==='therapy' && !career.fatigue) reason = 'Усталости нет.';
   else if (type === 'lesson' && state.lesson) reason = 'Сначала закончи купленное занятие.';
   else if (state.balance < price) reason = 'Не хватает средств.';
   return { ok: !reason, reason, price, weekly: option?.weekly || 0, balance: state.balance, balanceAfter: state.balance - price, option };
@@ -332,7 +395,23 @@ export function purchaseLife(career, type, id, club) {
   if (quote.price && !operation) return null;
   if (type === 'housing') {
     state.housing = { id, city, date };
-    if (quote.option.permanent && !state.homes.includes(city)) state.homes.push(city);
+    if (quote.option.permanent && !quote.option.owned) {
+      state.properties.push({id,city,date});
+      if (!state.homes.includes(city)) state.homes.push(city);
+    }
+  }
+  if (type === 'car') {
+    state.garage.push({id,date});
+    state.activeCar = id;
+    state.lastPurchase = { id, date, transaction:operation.id };
+  }
+  if (type === 'service') {
+    if (id==='diet') state.services.diet = iso(utc(date)+27*DAY);
+    if (id==='therapy') {
+      state.services.therapy = financeWeek(date);
+      career.fatigue = Math.max(0,career.fatigue-quote.option.recovery);
+    }
+    if (id==='charity') state.services.charity = career.season;
   }
   if (type === 'lesson') state.lesson = {
     id, stage: quote.option.stage, skill: quote.option.skill, attempts: 0, paid: quote.price, date,
@@ -350,8 +429,12 @@ export function equipBoots(career, id) {
   return true;
 }
 
-export function recoveryBonus(career, club) {
-  return currentHousing(career, club, dateFor(career))?.recovery || 0;
+export function recoveryBonus(career, club, when) {
+  const state = ensureEconomy(career);
+  const date = dateFor(career,when);
+  const home = currentHousing(career,club,date);
+  const commute = !state.unserved && CARS.find(car=>car.id===state.activeCar)?.recovery || 0;
+  return (state.unserved && home?.permanent ? 0 : home?.recovery || 0) + commute + (state.services.diet>=date ? 2 : 0);
 }
 
 export function finishLesson(career, performance = {}) {
@@ -385,15 +468,20 @@ export function setSavingsGoal(career, id) {
 export function getSavings(career, club) {
   const state = ensureEconomy(career);
   const goal = GOALS.find(item => item.id === state.goal) || GOALS[0];
-  const weeklyCosts = currentHousing(career, club, dateFor(career))?.weekly || 0;
+  const home = currentHousing(career, club, dateFor(career));
   const weeklyIncome = getContractTerms(career)?.wage || 0;
+  const tax = Math.round(weeklyIncome*.1);
+  const commission = Math.round(weeklyIncome*(representation(state,dateFor(career))?.commission||0)/100);
+  const maintenance = assetCosts(state);
+  const rent = home && !home.permanent ? home.weekly : 0;
+  const weeklyCosts = maintenance + rent + tax + commission;
   const remaining = Math.max(0, goal.target - state.balance);
   const weeklyNet = weeklyIncome - weeklyCosts;
   return {
     goal, target: goal.target, balance: state.balance, remaining,
     progress: clamp(state.balance / goal.target * 100, 0, 100), weeklyIncome, weeklyCosts,
     weeks: remaining && weeklyNet > 0 ? Math.ceil(remaining / weeklyNet) : null,
-    currency: CURRENCY,
+    currency: CURRENCY, tax, commission, maintenance, rent,
   };
 }
 
@@ -425,7 +513,9 @@ export function openNegotiation(career, offer, request = {}, club = {}) {
   const recent = (career.reports || []).filter(report => report.minutes > 0).slice(-4);
   const recentRating = recent.length ? recent.reduce((sum, item) => sum + (Number(item.rating) || 6), 0) / recent.length : 6;
   const competition = (Number(club.strength) || 63) - (Number(offer.competitor?.level) || (Number(club.strength) || 63));
-  const tolerance = .13 + (represented ? .12 : 0) + clamp((recentRating - 6) * .065, -.08, .1)
+  const agent = representation(state,date);
+  const edge = agent?.id==='loan' && offer.type==='loan' ? .26 : agent?.edge || 0;
+  const tolerance = .13 + edge + clamp((recentRating - 6) * .065, -.08, .1)
     + clamp((Number(career.form) - 62 || 0) * .004, -.1, .1)
     + clamp(competition * .007, -.05, .06);
   const salaryIncrease = baseWage > 0 ? (wantedWage - baseWage) / baseWage : wantedWage / 400;
@@ -474,5 +564,40 @@ export function closeNegotiation(career, offerId) {
   const remaining = state.negotiations.filter(row => row.offerId !== offerId);
   if (remaining.length === state.negotiations.length) return false;
   state.negotiations = remaining;
+  return true;
+}
+
+export function belongings(career) {
+  const state = ensureEconomy(career);
+  return [...state.garage.map(row => ({...row, type:'car', item:CARS.find(item=>item.id===row.id)})),
+    ...state.properties.map(row => ({...row, type:'housing', item:HOUSING.find(item=>item.id===row.id)}))]
+    .map(row => ({ ...row, value:Math.floor(row.item.price*(row.type==='car' ? .67 : .9)) }));
+}
+
+export function sellProperty(career, index) {
+  if (career.activeMatch) return false;
+  const asset = belongings(career)[index];
+  if (!asset?.item) return false;
+  const {type,id,item,value,city} = asset;
+  const state = ensureEconomy(career);
+  const sold = creditFinance(career,{ id:'sale:'+state.ledger.length+':'+id,type:'sale',amount:value,
+    description:'Продажа · '+item.title,source:city,date:dateFor(career) });
+  if (!sold) return false;
+  if (type==='car') {
+    state.garage = state.garage.filter(row=>row.id!==id);
+    if (state.activeCar===id) state.activeCar = state.garage[0]?.id || null;
+    if (state.lastPurchase?.id===id) state.lastPurchase = null;
+  } else {
+    state.properties = state.properties.filter(row=>row.id!==id || row.city!==city);
+    if (state.housing?.id===id && state.housing.city===city) state.housing=null;
+    state.homes = [...new Set(state.properties.map(row => row.city))];
+  }
+  return sold;
+}
+
+export function chooseCar(career,id) {
+  const state = ensureEconomy(career);
+  if (career.activeMatch || !state.garage.some(row=>row.id===id)) return false;
+  state.activeCar = id;
   return true;
 }
