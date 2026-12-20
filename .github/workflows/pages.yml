@@ -22,6 +22,8 @@ jobs:
         with:
           node-version: '24'
       - run: node tests/match-rules.mjs
+      - run: node tests/alpha-gameplay.mjs
+      - run: node tests/career-paths.mjs
       - run: node build-static.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

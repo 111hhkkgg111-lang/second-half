@@ -941,6 +941,23 @@ function getRivalForm(career, club, competitor, fixture) {
   };
 }
 
+// Game rules: club competitions share a ban, academy and international matches
+// have separate records. Only final reports advance the ban, never opening a menu.
+function priorDiscipline(career,kind) {
+  const scope=kind==='national' || kind==='youth' ? kind : 'club';
+  return career.reports.findLast(r=>(r.scope || 'club')===scope)?.discipline;
+}
+
+function recordDiscipline(career,report,selection) {
+  const previous=priorDiscipline(career,report.kind);
+  const old=previous?.season===report.season ? Number(previous.bookings)||0 : 0;
+  const red=report.stats.redCards>0;
+  const bookings=old + (red ? 0 : (report.stats.yellowCards || 0));
+  const cause=red ? report.stats.yellowCards>=2 ? 'Вторая жёлтая' : 'Красная карточка' :
+    bookings>=4 ? 'Четвёртая жёлтая за сезон' : '';
+  return {season:report.season,bookings:bookings%4,ban:Boolean(cause),cause,served:Boolean(selection?.suspended)};
+}
+
 export function getDecision(career, fixture = getNextFixture(career)) {
   if (career.activeMatch && career.activeMatch.fixtureId === fixture?.id) return career.activeMatch.selection;
   const kind = fixtureKind(fixture);
@@ -948,6 +965,11 @@ export function getDecision(career, fixture = getNextFixture(career)) {
   const medical = getMedicalStatus(career, fixture?.date);
   const national = kind === 'national' ? getNationalSelection(career, fixture) : null;
   const competitor = national?.competitor || club.roster.find(p => p.position === career.player.position);
+  const ban=priorDiscipline(career,kind);
+  if (ban?.ban) {
+    return {role:'unavailable', suspended:true, entryMinute:91, competitor, formation:club.formation,
+      reason:ban.cause+'. Этот матч ты пропускаешь из-за дисквалификации. После него снова сможешь выйти на поле при допуске врача.'};
+  }
   if (medical.phase === 'injured') {
     return { role: 'unavailable', entryMinute: 91, competitor, formation: club.formation,
       reason: `${medical.injury.name}. Медштаб исключил тебя из заявки. Допуск со дня ${medical.injury.returnDate}.` };
@@ -1055,7 +1077,7 @@ export function getDecision(career, fixture = getNextFixture(career)) {
 }
 
 export function getTacticalObjective(career, fixture = getNextFixture(career)) {
-  if (!fixture || getMedicalStatus(career, fixture.date).phase === 'injured') return null;
+  if (!fixture || getMedicalStatus(career, fixture.date).phase === 'injured' || priorDiscipline(career,fixtureKind(fixture))?.ban) return null;
   const clubId = fixture.controlledId || career.clubId;
   const opponentId = fixture.homeId === clubId ? fixture.awayId : fixture.homeId;
   const opponent = fixtureTeam(opponentId, career, fixture);
@@ -1218,6 +1240,7 @@ export function getReportMoments(report) {
 
 function coachFeedback(report, goals, discussed) {
   const staff = report.kind === 'national' ? 'Штаб сборной' : 'Тренер';
+  if (report.discipline?.served) return `${staff} · Дисквалификация отбыта. На следующую игру снова рассматриваем тебя в составе.`;
   if (!report.minutes) return `${staff}: «В этот раз ты не вышел. На решение повлияли состав и готовность к матчу».`;
   const decisivePass = goals.find(({ assistId }) => assistId === PLAYER_ID);
   const ownGoal = goals.find(({ scorerId }) => scorerId === PLAYER_ID);
@@ -1301,6 +1324,7 @@ export function finishMatch(career, match = career.activeMatch) {
     objective: objectiveOutcome(match.objective || getTacticalObjective(career, fixture), match.stats || {}),
     started: match.selection?.role === 'starter' || minutes >= 86,
   };
+  report.discipline=recordDiscipline(career,report,match.selection);
   const previousBest = getCareerStats(career).bestRating;
   career.reports.push(report);
 
@@ -1392,7 +1416,7 @@ export function train(career, id) {
   if (id === 'coach-talk') {
     const objective = getTacticalObjective(career, fixture);
     const decision = getDecision(career, fixture);
-    career.preparation.coachMessage = `«${decision.reason} ${objective.description} Выполни задачу, и я учту наш разговор после матча».`;
+    career.preparation.coachMessage = !objective ? decision.reason : `«${decision.reason} ${objective.description} Выполни задачу, и я учту наш разговор после матча».`;
   }
   recordSocialEvent(career, { id: `preparation-${fixture.id}`, type: 'training', date: career.currentDate, trainingId: id, text: training.name });
   saveCareer(career);

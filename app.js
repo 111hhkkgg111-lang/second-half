@@ -383,7 +383,7 @@ function medicalPanel() {
 function decisionDetails(decision) {
   const { competitor, rival } = decision;
   return `<div class="selection-details">
-    <div><span>Твой выход</span><strong>${decision.role === 'starter' ? 'С первых минут' : decision.role === 'unavailable' ? 'Пропуск по здоровью' : decision.entryMinute < 90 ? 'Около '+decision.entryMinute+'′' : 'Плановый отдых'}</strong></div>
+    <div><span>Твой выход</span><strong>${decision.role === 'starter' ? 'С первых минут' : decision.suspended ? 'Дисквалификация' : decision.role === 'unavailable' ? 'Пропуск по здоровью' : decision.entryMinute < 90 ? 'Около '+decision.entryMinute+'′' : 'Плановый отдых'}</strong></div>
     ${competitor ? `<div><span>Прямой конкурент</span><strong>${safe(competitor.name)}</strong>${rival?.matches ? `<small>Около ${rival.minutes} мин. за посл. ${rival.matches} ${rival.matches === 1 ? 'матч' : 'матча'}${rival.contributions ? ' · гол+пас '+rival.contributions : ''}</small>` : ''}</div>` : ''}
   </div>`;
 }
@@ -405,7 +405,7 @@ function dashboard() {
   const matchClub = f ? club(f.controlledId || career.clubId) : currentClub;
   return layout(`<div class="page-heading dashboard-heading"><div><span class="kicker">${leagueName().toUpperCase()} · СЕЗОН ${seasonLabel()}</span><h1>Моя карьера</h1></div><div class="round-label">${icon('calendar',19)} ${f ? safe(f.stage || (f.kind && f.kind !== 'league' ? f.competitionName : 'Тур '+(career.round+1)+' из '+career.schedule.length)) : 'Сезон завершён'}</div></div>
     ${f ? `<section class="hero career-hero fixture-hero" style="--club-color:${matchClub.color}"><div class="hero-content"><span class="eyebrow"><i></i> ${safe(fixtureTitle(f)).toUpperCase()} · ${fixtureDate(f).toUpperCase()}</span>
-    ${matchup(f.homeId,f.awayId,career.activeMatch ? career.activeMatch.homeScore+' : '+career.activeMatch.awayScore : '—','hero-matchup')}<div class="hero-actions">${button(career.activeMatch ? 'Продолжить матч' : 'В раздевалку',career.activeMatch ? 'play' : 'nav:dressing','primary','play')}<span>${career.activeMatch ? Math.floor(career.activeMatch.minute)+'′ · Матч в игре' : labelRole(coach.role)}</span></div></div>${spotlight(career.player,matchClub)}<div class="fixture-brief"><div><span class="kicker">ЧТО РЕШАЕТ МАТЧ</span><p>${safe(week.outlook?.meaning)}</p></div><div><span class="kicker">ТВОЯ ЗАДАЧА</span><h2>${safe(week.objective?.title)}</h2><p>${safe(week.objective?.description)}</p></div></div></section>` :
+    ${matchup(f.homeId,f.awayId,career.activeMatch ? career.activeMatch.homeScore+' : '+career.activeMatch.awayScore : '—','hero-matchup')}<div class="hero-actions">${button(career.activeMatch ? 'Продолжить матч' : 'В раздевалку',career.activeMatch ? 'play' : 'nav:dressing','primary','play')}<span>${career.activeMatch ? Math.floor(career.activeMatch.minute)+'′ · Матч в игре' : labelRole(coach.role)}</span></div></div>${spotlight(career.player,matchClub)}<div class="fixture-brief"><div><span class="kicker">ЧТО РЕШАЕТ МАТЧ</span><p>${safe(week.outlook?.meaning)}</p></div><div><span class="kicker">ТВОЯ ЗАДАЧА</span><h2>${safe(week.objective?.title || (coach.suspended ? "Дисквалификация" : "Восстановление"))}</h2><p>${safe(week.objective?.description || coach.reason)}</p></div></div></section>` :
     `<section class="hero career-hero"><div class="hero-content"><span class="eyebrow"><i></i> ИТОГИ СЕЗОНА ${seasonLabel()}</span><h2>Чемпион — «${club(table[0].clubId).name}»</h2><p>«${currentClub.name}» занял ${table.findIndex(({clubId}) => clubId === career.clubId)+1}-е место.</p>${needsNewContract(career) ? button('Выбрать контракт','nav:offers') : button('Начать новый сезон','season')}</div></section>`}
     <div class="home-shortcuts">
       <button data-action="nav:calendar">${icon('calendar')}Календарь</button>
@@ -466,7 +466,7 @@ function dressingRoom() {
     ${athlete(career.player,own,'bust')}</section>
     ${modePicker(active)}
     <div class="dressing-grid"><section class="card panel"><div class="section-title"><h2>План на матч</h2>${tag(labelRole(decision.role))}</div>
-    <div class="brief-callout"><span class="feature-icon">${icon('target')}</span><div><h3>${safe(objective?.title || 'Играй по позиции')}</h3><p>${safe(objective?.description || decision.reason)}</p></div></div>
+    <div class="brief-callout"><span class="feature-icon">${icon('target')}</span><div><h3>${safe(objective?.title || (decision.suspended ? 'Дисквалификация' : 'Играй по позиции'))}</h3><p>${safe(objective?.description || decision.reason)}</p></div></div>
     <p>${safe(decision.reason)}</p>${decisionDetails(decision)}
     ${decision.minutesNote ? `<p class="coach-quote">${safe(decision.minutesNote)}</p>` : ''}
     ${decision.scheduleNote ? `<p>${safe(decision.scheduleNote)}</p>` : ''}
@@ -761,6 +761,7 @@ function reportPage() {
     <div class="card report-score">${matchup(r.homeId,r.awayId,r.homeScore+' : '+r.awayScore)}<span class="tag">${fixture?.result?.shootout ? 'Пенальти '+fixture.result.shootout.home+':'+fixture.result.shootout.away : 'МАТЧ ЗАВЕРШЁН'}</span><div class="report-quick">${getNextFixture(career) ? button('Следующий матч','nav:dressing') : ''}${button('К карьере','close-report','secondary','')}</div></div>
     <section class="card panel"><div class="section-title"><h2>${safe(career.player.name)}</h2>${tag(r.minutes ? 'Оценка '+number(r.rating) : 'Не выходил на поле','rating-tag')}</div>
     ${statStrip({appearances:r.minutes > 0 ? 1 : 0, minutes:r.minutes, goals:r.goals, assists:r.assists, rating:r.rating})}</section>
+    ${r.discipline?.ban || r.discipline?.served || r.stats?.yellowCards ? `<section class="card panel"><h2>Дисциплина</h2><p>${r.discipline?.ban ? safe(r.discipline.cause)+' · пропустишь следующую игру '+(r.scope==='club'?'за клуб':r.scope==='national'?'за сборную':'за академию')+'.' : r.discipline?.served ? 'Дисквалификация закончилась. Снова доступен для выбора тренера.' : 'Предупреждения за сезон в этой категории · '+Number(r.discipline?.bookings || r.stats?.yellowCards)+' из 4. Четвёртая карточка означает пропуск матча.'}</p></section>` : ''}
     ${matchMaps(r)}
     ${r.coachMessage || positive || improve ? `<section class="card panel report-review"><h2>Разбор тренера</h2><div class="report-moments">${reportHighlight(positive,'up')}${reportHighlight(improve,'down')}</div>${r.coachMessage ? `<p>${safe(r.coachMessage)}</p>` : ''}</section>` : ''}
     ${r.medical ? `<section class="card panel medical-card"><h2>${r.medical.outcome === 'missed' ? 'Пропуск матча' : r.medical.outcome === 'relapse' ? 'Рецидив травмы' : 'Травма'}</h2><p>${safe(r.medical.name)}. Ожидаемый допуск ${fixtureDate({date:r.medical.returnDate})}.</p></section>` : ''}

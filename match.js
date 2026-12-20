@@ -446,9 +446,14 @@ function addEvent(match, type, text, side = null, minute = eventMinute(match)) {
 }
 
 function action(match, stat, delta, text, type = 'action') {
-  // Avoid inflating a rating when a longer match yields many routine passes.
-  if (continuous(match) && !['goals','assists','yellowCards','redCards'].includes(stat)) {
-    delta *= Math.min(1, 3 / liveMinutes(match)) / Math.sqrt(1 + .26 * (match.stats[stat] || 0));
+  // Credit the first interventions, then value variety over repeated exchanges
+  // with the same defender. Repeated losses still have a real cost.
+  const repetitions = match.stats[stat] || 0;
+  if (!['goals','assists','yellowCards','redCards'].includes(stat)) {
+    const exposure = continuous(match) ? Math.min(1,3/liveMinutes(match)) : 1;
+    const weight = stat==='tackles' ? .59 : ['runs','passes'].includes(stat) ? .36 : .22;
+    delta *= exposure / Math.sqrt(1 + repetitions*(delta>0 ? weight : .09));
+    if(stat==='tackles' && ['st','rw'].includes(match.player.position)) delta *= .68;
   }
   match.stats[stat] = (match.stats[stat] ?? 0) + 1;
   match.rating = Math.round(clamp(match.rating + delta, 3.6, 10) * 100) / 100;
@@ -468,7 +473,7 @@ function score(match, side, scorer, assist, hooks, ownGoal = false) {
   });
   const result = (ownGoal ? 'Автогол · ' : 'Гол! ') + scorer.name;
   addEvent(match, 'goal', result, side);
-  if (!ownGoal && scorer.id === ACTIVE_ID) action(match, 'goals', 0.88, 'Завершил атаку ударом в створ.');
+  if (!ownGoal && scorer.id === ACTIVE_ID) action(match, 'goals', 1.02, 'Завершил атаку ударом в створ.');
   if (ownGoal && scorer.id === ACTIVE_ID) action(match, 'positionErrors', -0.75, 'Направил мяч в собственные ворота.');
   if (assist?.id === ACTIVE_ID) action(match, 'assists', 0.75, 'Вывел партнёра на голевой удар.');
   if (match.phase === 'live') {
@@ -985,7 +990,11 @@ function playerKick(match, passer, dx, dy, speed, kind, targetId = null, applyOf
       const gap = Math.hypot(W-relativeX(match,passer.x),passer.y-H/2);
       const angleFactor = Math.max(.22,(W-relativeX(match,passer.x))/Math.max(1,gap));
       const quality = clamp(.72*Math.exp(-gap/13)*angleFactor, .01, .85);
-      match.stats.xG = Math.round(((match.stats.xG || 0) + (e.penaltyInFlight ? .76 : quality))*100)/100;
+      const xG=e.penaltyInFlight ? .76 : quality;
+      match.stats.xG = Math.round(((match.stats.xG || 0) + xG)*100)/100;
+      // Shot selection: a goal repays this stake. Wasting big chances
+      // and repeatedly shooting from poor positions costs the player.
+      match.rating = Math.max(3.6, match.rating - xG*.32 - (match.stats.shots>4 ? .045 : 0));
     }
     if (!match.practice) {
       const x = relativeX(match,passer.x), y = passer.y;
