@@ -382,9 +382,11 @@ const MARKUP = `
         </label>
         <label class="match-setting">Игра соперника
           <select data-pref="difficulty">
-            <option value="learn">Больше времени</option>
-            <option value="normal">Стандарт</option>
-            <option value="press">Усиленный прессинг</option>
+            <option value="beginner">Новичок</option>
+            <option value="amateur">Любитель</option>
+            <option value="normal">Профессионал</option>
+            <option value="world">Мировой класс</option>
+            <option value="legend">Легенда</option>
           </select>
         </label>
         <button class="match-quiet" type="button" data-match="vibration" aria-pressed="true"></button>
@@ -464,7 +466,7 @@ const CONTROL_RANGES = {
   buttonsX: [0, 0, 40], buttonsY: [0, 0, 48], buttonsOpacity: [90, 40, 100],
 };
 const POWER_TIME = 680;
-const HAPTICS = { kick: 12, receive: 8, tackle: 16, save: 19, goal: [24, 34, 30], whistle: 15 };
+const HAPTICS = { kick: 12, receive: 8, tackle: 16, shoulder: 10, save: 19, goal: [24, 34, 30], whistle: 15 };
 const normalized = (x, y) => {
   const size = Math.max(1, Math.hypot(x, y));
   return [x / size, y / size];
@@ -494,7 +496,8 @@ function preferences() {
     saved = JSON.parse(localStorage.getItem(PREF_KEY)) || {};
   } catch { /* Invalid preferences can be replaced while playing. */ }
   const prefs = {camera:"dynamic",quality:"standard",shadows:true,crowd:"full",fps:"60",hand:"right",stickMode:"fixed",audio:true, vibration:true, autosprint:true, ...saved};
-  prefs.difficulty = ['learn','press'].includes(saved.difficulty) ? saved.difficulty : 'normal';
+  prefs.difficulty = ({learn:'beginner',press:'legend'})[saved.difficulty] ??
+    (['beginner','amateur','normal','world','legend'].includes(saved.difficulty) ? saved.difficulty : 'normal');
   prefs.aim = ['target','guide','off'].includes(saved.aim) ? saved.aim : saved.assistance === false ? 'off' : 'target';
   for (const [key, [initial, min, max]] of Object.entries(CONTROL_RANGES)) {
     prefs[key] = Number.isFinite(saved[key]) ? clamp(saved[key], min, max) : initial;
@@ -533,12 +536,23 @@ function updateFeed(feed, match) {
 }
 
 function updateStats(stats, match) {
+  const teams = match.teamStats ?? {};
+  const home = teams.home ?? {};
+  const away = teams.away ?? {};
+  const versus = key => `${home[key] || 0} — ${away[key] || 0}`;
+  const passing = row => `${row.passesCompleted || 0}/${row.passesAttempted || 0}`;
   const lines = [
-    ['Минуты', match.minutesPlayed],
-    ['Точные пасы', (match.stats.passes || 0) + '/' + (match.stats.passAttempts || 0)],
-    ['Удары', match.stats.shots],
-    ['Отборы', match.stats.tackles],
-    ['Перехваты', match.stats.interceptions],
+    ['Команды · голы', versus('goals')],
+    ['Удары', versus('shots')],
+    ['В створ', versus('shotsOnTarget')],
+    ['Точные пасы', `${passing(home)} — ${passing(away)}`],
+    ['Отборы', versus('tackles')],
+    ['Перехваты', versus('interceptions')],
+    ['Сейвы', versus('saves')],
+    ['Блоки', versus('blocks')],
+    ['Угловые', versus('corners')],
+    ['Твои минуты', match.minutesPlayed],
+    ['Твои точные пасы', (match.stats.passes || 0) + '/' + (match.stats.passAttempts || 0)],
   ];
   if (match.stats.fouls) lines.push(['Нарушения',match.stats.fouls]);
   if (match.stats.yellowCards) lines.push(['Жёлтые карточки',match.stats.yellowCards]);
@@ -721,7 +735,8 @@ export function mountMatchView(root, { match, clubs, player, onCheckpoint, onFin
       previousFeed = feedToken;
       updateFeed(ui.feed, match);
     }
-    const statsToken = [match.minutesPlayed, ...(match.stats ? Object.values(match.stats) : [])].join('\0');
+    const teamValues = ['home','away'].flatMap(side => Object.values(match.teamStats?.[side] ?? {}));
+    const statsToken = [match.minutesPlayed, ...(match.stats ? Object.values(match.stats) : []), ...teamValues].join('\0');
     if (previousStats !== statsToken && !ui.panel.hidden) {
       previousStats = statsToken;
       updateStats(ui.stats, match);

@@ -25,7 +25,11 @@ jobs:
       - run: node tests/alpha-gameplay.mjs
       - run: node tests/career-paths.mjs
       - run: node tests/match-links.mjs
+      - run: node tests/football-ai.mjs
+      - run: node tests/match-collision.mjs
+      - run: MATCH_SAMPLES=10 node tests/match-balance.mjs
       - run: node build-static.mjs
+      - run: node tests/static-build.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

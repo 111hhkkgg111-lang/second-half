@@ -279,6 +279,10 @@ function bodyMotion(kind,pose,pace,phase,time,goalkeeper,carrying) {
   } else if (kind==='turn' || kind==='feint') {
     const turn=(pose.side||1)*(kind==='turn'?decay:Math.sin(t*TAU));
     Object.assign(stance,{spread:.436,crouch:.21,lean:.12,sway:turn*.365,reach:.59,legX:.345,hold:.52});
+  } else if (kind==='stumble') {
+    const brace=(pose.side||1)*mid;
+    Object.assign(stance,{spread:.41,crouch:.38*mid,lean:-.22*mid,sway:brace*.19,reach:.34*mid,
+      legX:-.31*mid,legZ:.14*mid,hold:.42*mid,rotation:brace*.09});
   } else if (kind==='trap' || kind==='poor-touch') {
     const poor=kind==='poor-touch';
     Object.assign(stance,{legX:poor?.796:.518,legZ:.11,hold:decay,lean:(poor?.50:-.083)*decay,

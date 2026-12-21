@@ -1317,6 +1317,7 @@ export function finishMatch(career, match = career.activeMatch) {
     events: Array.isArray(match.events) ? match.events.slice() : [],
     actions: Array.isArray(match.actions) ? match.actions.slice() : [],
     stats: { ...match.stats },
+    teamStats: match.teamStats ? JSON.parse(JSON.stringify(match.teamStats)) : null,
     heat: match.heat?.map(n => Math.round(n * 10) / 10),
     kickLedger: match.kickLedger?.map(({x,y,tx,ty,kind,minute}) =>
       ({x:roundCoord(x),y:roundCoord(y),tx:roundCoord(tx),ty:roundCoord(ty),kind,minute})),

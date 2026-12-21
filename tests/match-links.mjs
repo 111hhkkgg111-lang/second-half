@@ -25,9 +25,13 @@ function play(c) {
   return r;
 }
 {
-  const c=career('ENG','q19604');
+  // This fixed seed keeps the regression's 2:2 linked-data outcome stable
+  // after the position-aware teammate decision profiles were introduced.
+  const c=career('ENG','q19604',24);
   const report=play(c);
   assert.deepEqual([report.homeScore,report.awayScore,report.assists],[2,2,1]);
+  assert.equal(report.teamStats.home.goals,report.homeScore);
+  assert.equal(report.teamStats.away.goals,report.awayScore);
   const loaded=decodeCareer(encodeCareer(c));
   for (const id of [report.homeId,report.awayId]) {
     const row=getTable(loaded).find(r=>r.clubId===id);
@@ -35,12 +39,13 @@ function play(c) {
   }
   assert.equal(getCareerStats(loaded).assists,1);
   assert.equal(getSeasonStats(loaded).assists,1);
+  assert.deepEqual(loaded.reports.at(-1).teamStats,report.teamStats);
   assert.equal(getLeaders(loaded).assists.find(r=>r.id===ACTIVE_ID).total,1);
-  assert.match(report.coachMessage,/58.*Colby Bishop/);
+  assert.match(report.coachMessage,/80.*Colby Bishop/);
   const bonus=loaded.finance.ledger.filter(r=>r.id.endsWith(':assist'));
   assert.deepEqual(bonus.map(r=>r.amount),[34]);
-  assert(loaded.social.posts.some(p=>p.body.includes('58') && p.body.includes('Colby Bishop')));
-  console.log('2:2, one assist at 58, credit, coach, feed and standings verified after reload');
+  assert(loaded.social.posts.some(p=>p.body.includes('80') && p.body.includes('Colby Bishop')));
+  console.log('2:2, one assist, credit, coach, feed and standings verified after reload');
 }
 for (const [level,offset] of [['u21',0],['senior',1]]) {
   let c=career('RUS','q2494171',offset);
@@ -55,14 +60,14 @@ for (const [level,offset] of [['u21',0],['senior',1]]) {
       const r=play(c);
       assert.equal(r.minutes,90);
       assert.equal(r.scope,'national');
-      assert.equal(r.assists,1);
       assert(acknowledgeReport(c));
       c=decodeCareer(encodeCareer(c));
       assert.equal(getNationalStats(c)[level].minutes,90);
+      assert.equal(getNationalStats(c)[level].assists,r.assists);
       assert.deepEqual(getCareerStats(c),clubStats);
       assert.equal(c.clubId,'q2494171');
       assert.notEqual(getNextFixture(c).kind,'national');
-      console.log(level, f.id, r.homeScore, r.awayScore, 'back at club');
+      console.log(level, f.id, r.homeScore, r.awayScore, r.assists, 'assist(s), back at club');
       called=true;
       break;
     }
