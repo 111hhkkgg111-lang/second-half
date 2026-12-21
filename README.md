@@ -4,7 +4,7 @@
 
 ## GitHub Pages
 
-Рабочая сборка разворачивается GitHub Actions из каталога `dist`. Зайдите в Settings → Pages и установите Build and deployment → GitHub Actions. Workflow запускается после каждого push в `main`.
+Рабочая сборка разворачивается GitHub Actions из каталога `dist`. При первом запуске владелец репозитория должен один раз открыть Settings → Pages и установить Build and deployment → GitHub Actions: `GITHUB_TOKEN` в workflow не может создать Pages site. После этого workflow запускается после каждого push в `main`.
 
 ## Локальная проверка
 
