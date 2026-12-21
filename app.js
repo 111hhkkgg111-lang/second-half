@@ -24,7 +24,7 @@ import * as worldCareer from './career.js';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#confirm');
-const VERSION = '3.0.0-alpha.1';
+const VERSION = '3.0.0-alpha.2';
 const club = id => getCareerClub(id, ['create','clubs','landing','quick','data'].includes(screen) ? undefined : career);
 const nf = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
 const number = (value) => nf.format(value);

@@ -31,6 +31,7 @@ for(const m of [...views,play(match('quick'),.1,10)]) {
   assert.equal(m.phase,'fulltime');assert.equal(m.minutesPlayed,90);
   assert.deepEqual(m.goals,views[0].goals);
   assert.deepEqual(m.stats,views[0].stats);
+  assert.deepEqual(m.teamStats,views[0].teamStats);
   assert.deepEqual(m.players,views[0].players);
 }
 console.log('30/60Hz and accelerated identical',views[0].homeScore,views[0].awayScore,views[0].stats);

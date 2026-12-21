@@ -71,7 +71,7 @@ function advance(c) {
 const teamSizes = new Map(LEAGUES.map(l=>[l.id,getClubs(l.id).length]));
 const stats = [];
 let transactions=0;
-for(let year=0; year<15; year++) {
+for(let year=0; year<25; year++) {
   const upper = getLeague(career).level === 1;
   let previousDate = career.currentDate;
   let remaining = 74;

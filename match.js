@@ -1,3 +1,5 @@
+import { difficultyProfile, footballerProfile, footballerTrait } from './footballer-ai.js';
+
 export const W = 105;
 export const H = 68;
 export const ACTIVE_ID = 'career-player';
@@ -89,11 +91,30 @@ const STATS = [
   'interceptions', 'losses', 'positionErrors', 'fouls', 'yellowCards', 'redCards',
   'xG', 'onTarget', 'dribbles', 'headers',
 ];
+const TEAM_STAT_KEYS = [
+  'goals', 'shots', 'shotsOnTarget', 'passesAttempted', 'passesCompleted',
+  'tackles', 'interceptions', 'fouls', 'yellowCards', 'redCards', 'corners', 'saves', 'blocks',
+];
+
+function newTeamStatLine() {
+  return { ...Object.fromEntries(TEAM_STAT_KEYS.map(key => [key, 0])), eventCounts: {} };
+}
+
+function ensureTeamStats(match) {
+  match.teamStats ??= { home: newTeamStatLine(), away: newTeamStatLine() };
+  for (const side of ['home', 'away']) {
+    match.teamStats[side] ??= newTeamStatLine();
+    const row = match.teamStats[side];
+    for (const key of TEAM_STAT_KEYS) row[key] ??= 0;
+    row.eventCounts ??= {};
+  }
+  return match.teamStats;
+}
 
 // Only the opponent's decisions change. Human pace, ball and ratings stay identical.
 function reactionScale(match, side) {
   if (side===match.ownSide || match.autopilot || match.practice) return 1;
-  return match.difficulty==='learn' ? 1.55 : match.difficulty==='press' ? .74 : 1;
+  return difficultyProfile(match.difficulty).reaction;
 }
 
 function clubFor(match, side) {
@@ -126,6 +147,7 @@ function fieldPlayers(match, side, coords, dir) {
       while(shirtNumbers.has(jersey)) jersey++;
     }
     shirtNumbers.add(jersey);
+    const identity = footballerProfile(isUser ? match.player : person ?? { id: `${club.id}-${slot}`, level: club.strength }, position, slot);
     return [{
       id: isUser ? ACTIVE_ID : person?.id ?? club.id + '-' + slot,
       name: isUser ? match.player.name : person?.name ?? POSITION_LABEL[position],
@@ -135,6 +157,7 @@ function fieldPlayers(match, side, coords, dir) {
         : (person?.level ?? club.strength) - (person && person.position!==position ? 4 : 0), x, y, vx: 0, vy: 0,
       mass: isUser ? clamp(Number(match.player.weight) || 75, 50, 112) : 69 + (number*7 + index)%15,
       height: isUser ? clamp(Number(match.player.height) || 180, 150, 210) : 170 + (number*11 + index)%22,
+      ...identity,
       heading: (side === match.ownSide ? match.attackDir : -match.attackDir) > 0 ? 0 : Math.PI, anchorX: x, anchorY: y, target: null,
     }];
   });
@@ -201,7 +224,7 @@ export function createMatch({ home, away, clubId, player, selection, round = 1, 
     seed: Number(seed) >>> 0, ownSide, minute: 0, phase: 'sim', onPitch: starting, activeId: ACTIVE_ID,
     homeScore: 0, awayScore: 0, attackDir: ownSide === 'home' ? 1 : -1,
     minutesPlayed: 0, rating: 6.2, events: [], goals: [], players: [], stamina: initialStamina(player),
-    stats: Object.fromEntries(STATS.map(stat => [stat, 0])), episode: null,
+    stats: Object.fromEntries(STATS.map(stat => [stat, 0])), teamStats: {home:newTeamStatLine(),away:newTeamStatLine()}, episode: null,
     ball: ballAt(W / 2, H / 2), episodeCount: 0, halfPlayed: false, halfTimer: 0,
     nextAttack: 6, nextEpisode: starting ? 10 : selection.entryMinute,
     entryMinute: starting ? 0 : selection.entryMinute, pendingCue: null, actions: [],
@@ -442,6 +465,16 @@ function updatePractice(match, hooks) {
 function addEvent(match, type, text, side = null, minute = eventMinute(match)) {
   const event = { type, text, side, minute };
   match.events.push(event);
+  if (side === 'home' || side === 'away') {
+    const row = ensureTeamStats(match)[side];
+    row.eventCounts[type] = (row.eventCounts[type] ?? 0) + 1;
+    if (type === 'goal') row.goals++;
+    else if (type === 'block') row.blocks++;
+    else if (type === 'corner') row.corners++;
+    else if (type === 'foul') row.fouls++;
+    else if (type === 'yellow') row.yellowCards++;
+    else if (type === 'red') row.redCards++;
+  }
   return event;
 }
 
@@ -471,6 +504,11 @@ function score(match, side, scorer, assist, hooks, ownGoal = false) {
     scorerId: ownGoal ? null : scorer.id, scorerName: ownGoal ? scorer.name + ' (автогол)' : scorer.name,
     assistId: assist?.id ?? null, assistName: assist?.name ?? null,
   });
+  const flight = match.ball.flight;
+  if (flight?.kind === 'shot' && !flight.onTarget) {
+    flight.onTarget = true;
+    ensureTeamStats(match)[flight.side].shotsOnTarget++;
+  }
   const result = (ownGoal ? 'Автогол · ' : 'Гол! ') + scorer.name;
   addEvent(match, 'goal', result, side);
   if (!ownGoal && scorer.id === ACTIVE_ID) action(match, 'goals', 1.02, 'Завершил атаку ударом в створ.');
@@ -974,9 +1012,12 @@ function playerKick(match, passer, dx, dy, speed, kind, targetId = null, applyOf
   const previous = match.episode.lastPasser;
   const length = Math.hypot(dx, dy);
   const angle = Math.atan2(dy, dx);
+  const team = ensureTeamStats(match)[passer.side];
   const previousPasser = previous?.to === passer.id && match.episode.elapsed - previous.time < 8
     ? previous.from : null;
   if (length < 0.01) return;
+  if (kind === 'shot') team.shots++;
+  else if (passKind(kind)) team.passesAttempted++;
   const e = match.episode;
   if (e.setPiece?.takerId === passer.id) {
     applyOffside = applyOffside && !offsideExempt(e) && e.setPiece.kind !== 'kickoff';
@@ -1240,6 +1281,13 @@ function passOptions(match, passer) {
   const last = match.episode.lastPasser;
   const plan = match.tactics?.[side];
   const openPlay = continuous(match);
+  const difficulty = side === match.ownSide ? 1 : difficultyProfile(match.difficulty).decisionQuality;
+  const trait = key => 50 + (footballerTrait(passer, key) - 50) * difficulty;
+  const intelligence = trait('intelligence');
+  const reading = trait('reading');
+  const teamwork = trait('teamwork');
+  const ego = trait('ego');
+  const throughSkill = trait('throughBall');
   const longBall = plan?.direct || plan?.wide && Math.abs(passer.y - H/2) > 16;
   return match.players.filter(player => player.id !== passer.id && player.side === side &&
     player.role !== 'gk' && distance(passer, player) < (longBall ? 55 : 40) && distance(passer, player) > minimumGap)
@@ -1273,11 +1321,17 @@ function passOptions(match, passer) {
       const switchSide = openPlay && longBall && Math.abs(player.y-passer.y) > 33 ? 3.5 : 0;
       const backwards = openPlay && !protecting && advance < -5 && !attackingThird ? 2 : 0;
       const idle = manual(match,player) && openPlay && !movingUser && !callBonus && !attackingThird ? 1 : 0;
+      const progressBias = Math.max(0, advance) * (throughSkill - 50) * 0.018;
+      const teamworkBias = (teamwork - 50) * 0.025;
+      const selfishness = (ego - 50) * 0.018;
+      const pressureError = Math.max(0, 3.8 - gap) * (50 - reading) * 0.026;
+      const scanError = ((player.number ?? 0) % 7 - 3) * (100 - intelligence) * 0.006;
       return {
         player, gap, offside: offside.includes(player.id),
         value: Math.min(gap,4) * (protecting ? 2.6 : 2.1) + advance * (.21 + risk) - distance(player,passer) * .055 +
           short + space + callBonus + teammateBonus + returnBonus + wingBias + centerBias + runBias - (repeated ? 2.8 : 0) -
-          (offside.includes(player.id) ? 16 : 0) + cutback + switchSide - backwards - idle,
+          (offside.includes(player.id) ? 16 : 0) + cutback + switchSide - backwards - idle +
+          progressBias + teamworkBias - selfishness - pressureError - scanError,
       };
     }).sort((a, b) => b.value - a.value);
 }
@@ -1384,9 +1438,12 @@ function automatedKick(match, owner) {
   const goalDistance = Math.hypot(goalX - owner.x, H / 2 - owner.y);
   const openPlay = continuous(match);
   const plan = match.tactics?.[owner.side];
+  const quality = owner.side === match.ownSide ? 1 : difficultyProfile(match.difficulty).decisionQuality;
+  const trait = key => 50 + (footballerTrait(owner, key) - 50) * quality;
   const keeper = match.players.find(player => player.side !== owner.side && player.role === 'gk');
-  const targetRange = openPlay ? (plan.direct || plan.need > 0 ? 26 : 24) - plan.patience*5 : 27;
-  const canShoot = depth > 77 && goalDistance < targetRange &&
+  const longShot = trait('longShot');
+  const targetRange = (openPlay ? (plan.direct || plan.need > 0 ? 26 : 24) - plan.patience*5 : 27) + (longShot - 50) * 0.12;
+  const canShoot = depth > 77 - (longShot - 50) * 0.10 && goalDistance < targetRange &&
     Math.abs(owner.y - H / 2) < Math.min(16, 5+(W-depth)*.56);
   const toward = keeper && keeper.y >= H / 2 ? -1 : 1;
   const error = openPlay ? (nextRandom(match)-.5)*(.8+goalDistance*.13)*clamp((115-owner.level)/48,.41,1.5) : 0;
@@ -1409,8 +1466,9 @@ function automatedKick(match, owner) {
     return;
   }
   const behind = owner.side === 'home' ? match.homeScore < match.awayScore : match.awayScore < match.homeScore;
+  const selfishShotBias = (trait('ego') - 50) * 0.035 + (longShot - 50) * 0.045 + (trait('risk') - 50) * 0.018;
   const betterLook = !protection && !behind && match.teamSize === 11 && best && !best.offside &&
-    best.gap > 2.0 && distance(best.player, targetGoal) + 5.5 < goalDistance;
+    best.gap > 2.0 && distance(best.player, targetGoal) + 5.5 + selfishShotBias < goalDistance;
   if ((clearShot || openPlay && canShoot && goalDistance<18-plan.patience*4) && !betterLook && (!protection || goalDistance < 9)) {
     playerKick(match, owner, goalX - owner.x, targetGoal.y - owner.y, 31 + nextRandom(match) * 13, 'shot');
     return;
@@ -1422,7 +1480,8 @@ function automatedKick(match, owner) {
   if (openPlay && owner.role!=='gk' && match.ball.age<2.35) {
     const space = laneClearance(match,owner,{x:owner.x+dir*6,y:owner.y+(34-owner.y)*.14}, true);
     const passive = best && (best.player.x-owner.x)*dir < (plan.control ? 1 : 7);
-    if (space>2.25 && (!best || passive || best.gap<1.6 || (depth>69 && !calledOpen)) && depth<91 && !canShoot) return;
+    const carryThreshold = 2.25 - (trait('dribble') - 50) * 0.012;
+    if (space>carryThreshold && (!best || passive || best.gap<1.6 || (depth>69 && !calledOpen)) && depth<91 && !canShoot) return;
   }
   if (best && !best.offside && (best.gap > 1.05 || openPlay && (owner.role==='gk' || match.ball.age>1.3)) &&
       (!protection || !e.wingChannel && best.player.id === ACTIVE_ID)) {
@@ -1478,7 +1537,9 @@ function attackingShape(match, player, owner, dir) {
       const step = match.players.some(defender => defender.side !== player.side &&
         (defender.slot === 'back' || defender.slot === 'cover') && distance(defender, owner) < 7 &&
         scaledX(dir, defender.x) < line - 2.8);
-      const run = wide && (depth > 73 || leading) || step;
+      const initiative = footballerTrait(player, 'initiative');
+      const spaceHunter = ['speed-forward', 'box-poacher'].includes(player.archetype);
+      const run = wide && (depth > 73 || leading || initiative > 70 || spaceHunter) || step;
       const shoulder = Math.min(Math.max(depth + (run ? 17 : 10), 66), line - (run ? .65 : 2.6), 96);
       const nearPost = run ? 2.8 : 4.7;
       return attack(shoulder, H / 2 + flank * (wide ? nearPost : -1.6));
@@ -1493,8 +1554,11 @@ function attackingShape(match, player, owner, dir) {
     }
     if (player.role === 'wing') {
       const farPost = wide && flank !== switches && depth > 74;
+      const width = footballerTrait(player, 'width');
+      const cutInside = ['inverted-winger', 'inside-forward'].includes(player.archetype);
+      const lane = cutInside ? 17 : clamp(24 + (width - 50) * 0.12, 16, 29);
       return farPost ? attack(Math.min(line - 1.1, 96), H / 2 + switches * 5.3) :
-        attack(Math.min(Math.max(depth + (e.highRisk ? 8 : 5), 56), line - 2.9), H / 2 + switches * 24);
+        attack(Math.min(Math.max(depth + (e.highRisk ? 8 : 5), 56), line - 2.9), H / 2 + switches * lane);
     }
   }
   if (e.counter && !e.defending && player.side !== match.ownSide) {
@@ -1666,12 +1730,17 @@ function desiredForField(match, player, owner, challenger, rivalChallenger) {
     const plan = match.tactics[player.side];
     if (owner && !ourBall) {
       if (player===challenger) {
-        const meet = plan.deep && scaledX(dir,ball.x)>42 && ball.age<1.6 ? 2.4 : .54;
+        const reading = footballerTrait(player, 'reading');
+        const aggression = footballerTrait(player, 'aggression');
+        const meet = plan.deep && scaledX(dir,ball.x)>42 && ball.age<1.6 ? 2.4 :
+          .42 + clamp((reading + aggression - 100) * .012, -.28, .62);
         return {x:owner.x+owner.vx*.18-dir*meet,y:owner.y+owner.vy*.16};
       }
       if (player===rivalChallenger && (plan.pressing || plan.need>.6 || distance(player,owner)<9)) {
         const side = player.y<owner.y ? -1 : 1;
-        return {x:owner.x-dir*(plan.pressing?2.45:5),y:owner.y+side*3.1};
+        const aggression = footballerTrait(player, 'aggression');
+        const bite = clamp((aggression - 50) * 0.025, -0.75, 0.9);
+        return {x:owner.x-dir*(plan.pressing?2.45:5)+dir*bite,y:owner.y+side*(3.1-bite*.4)};
       }
     }
     const shape = ourBall && owner && attackingShape(match,player,owner,dir);
@@ -1791,6 +1860,10 @@ function moveActors(match, dt, hooks) {
       speed *= 0.46;
       e.recovering[player.id] -= dt;
     }
+    if ((player.stagger ?? 0) > 0) {
+      speed *= .72;
+      player.stagger = Math.max(0, player.stagger - dt);
+    }
     if (isUser && e.contain && owner && owner.side !== player.side) speed *= .78;
     if ((player.slow ?? 0) > 0) {
       speed *= 0.55;
@@ -1844,15 +1917,16 @@ function moveActors(match, dt, hooks) {
         : 'Освободился от опеки и дал партнёру вариант паса.');
     }
   }
-  if (match.teamSize === 11) separateBodies(match);
+  if (match.teamSize === 11) resolveBodyContacts(match, dt, hooks);
   if (owner) tryTackle(match, owner, hooks, dt);
 }
 
 // Short positional correction keeps players shoulder-to-shoulder rather
 // than letting them occupy the same point during a challenge.
-function separateBodies(match) {
+export function resolveBodyContacts(match, dt = STEP, hooks = {}) {
   const players = match.players;
   const deadBall = match.episode.setPiece?.takerId;
+  for (const player of players) player.contactCooldown = Math.max(0, (player.contactCooldown ?? 0) - dt);
   for (let i=0; i<players.length-1; i++) {
     const a=players[i];
     for (let j=i+1; j<players.length; j++) {
@@ -1863,12 +1937,58 @@ function separateBodies(match) {
       let gap = Math.hypot(dx,dy);
       if (gap>=minimum) continue;
       if (!gap) {dx=.01;gap=.01;}
-      const push = (minimum-gap)*.79/gap;
+      const push = (minimum-gap)*.96/gap;
       const share = a.id===deadBall ? 0 : b.id===deadBall ? 1 : (b.mass??75)/((a.mass??75)+(b.mass??75));
       a.x = clamp(a.x-dx*push*share,.5,W-.5);
       a.y = clamp(a.y-dy*push*share,.55,H-.55);
       b.x = clamp(b.x+dx*push*(1-share),.5,W-.5);
       b.y = clamp(b.y+dy*push*(1-share),.55,H-.55);
+      if (a.side === b.side || a.id === deadBall || b.id === deadBall || a.contactCooldown > 0 || b.contactCooldown > 0) continue;
+      const nx = dx / gap, ny = dy / gap;
+      const closing = Math.max(0, (a.vx-b.vx)*nx + (a.vy-b.vy)*ny);
+      if (closing < 3.8) continue;
+      const totalMass = (a.mass ?? 75) + (b.mass ?? 75);
+      const impulse = Math.min(1.75, (closing - 3.2) * 0.25);
+      a.vx -= nx * impulse * (b.mass ?? 75) / totalMass;
+      a.vy -= ny * impulse * (b.mass ?? 75) / totalMass;
+      b.vx += nx * impulse * (a.mass ?? 75) / totalMass;
+      b.vy += ny * impulse * (a.mass ?? 75) / totalMass;
+      const stagger = clamp((closing - 3.5) * 0.026, .035, .20);
+      for (const player of [a, b]) {
+        player.stagger = Math.max(player.stagger ?? 0, stagger);
+        player.contactCooldown = .36;
+        if (!player.pose || player.pose.time < .11) startPose(player, 'stumble', .32);
+        player.pose.side = player === a ? -1 : 1;
+      }
+      const carrier = actor(match, match.ball.ownerId);
+      const challenger = carrier === a ? b : carrier === b ? a : null;
+      if (!carrier || !challenger || distance(match.ball, carrier) > 1.34) continue;
+      const balance = carrier.id === ACTIVE_ID ? 40 + skill(match, 'control') * 34 :
+        40 + (carrier.level ?? 60) * 0.34 + footballerTrait(carrier, 'strength') * 0.18;
+      const aggression = footballerTrait(challenger, 'aggression');
+      const looseChance = clamp(.025 + (closing - 3.8) * .026 + (aggression - balance) * .0014, 0, .22);
+      if (nextRandom(match) >= looseChance) continue;
+      const awayX = carrier.x - challenger.x;
+      const awayY = carrier.y - challenger.y;
+      const awayLength = Math.max(.1, Math.hypot(awayX, awayY));
+      Object.assign(match.ball, {
+        ownerId: null, kind: 'shoulder', flight: null, landing: null, touch: null,
+        vx: carrier.vx * .26 + awayX / awayLength * (2.8 + closing * .48),
+        vy: carrier.vy * .26 + awayY / awayLength * (2.8 + closing * .48),
+        vz: .18, age: 0, ignoreId: carrier.id, ignoreTime: .18,
+        lastTouchId: carrier.id,
+      });
+      if (carrier.id === ACTIVE_ID) {
+        action(match, 'losses', -.18, 'Проиграл борьбу корпусом и потерял мяч.', 'loss');
+        match.episode.notice = 'Сбили с мяча · подбери отскок';
+        match.episode.noticeUntil = match.episode.elapsed + 1.25;
+      } else if (challenger.id === ACTIVE_ID) {
+        action(match, 'tackles', .12, 'Выиграл борьбу плечом и выбил мяч на подбор.');
+        match.episode.notice = 'Соперник потерял равновесие';
+        match.episode.noticeUntil = match.episode.elapsed + 1.1;
+      }
+      hooks.cue?.('shoulder');
+      hooks.checkpoint?.(match);
     }
   }
 }
@@ -1920,6 +2040,14 @@ function tryTackle(match, owner, hooks, dt) {
     whistleFoul(match, tackler, owner, hooks);
     return;
   }
+  if (official && !match.practice && !human && carrierFacing < -.42) {
+    const aggression = footballerTrait(tackler, 'aggression');
+    const foulRisk = clamp(.075 + (aggression - 50) * .00125 + Math.max(0, pace - 2) * .004, .025, .19);
+    if (nextRandom(match) < foulRisk) {
+      whistleFoul(match, tackler, owner, hooks);
+      return;
+    }
+  }
   receiveBall(match, tackler, hooks, 'tackle');
   startPose(tackler, armed && slide ? 'slide' : 'tackle', .42);
   if (armed && slide) startPose(owner,'fall',.82);
@@ -1945,25 +2073,38 @@ function tryTackle(match, owner, hooks, dt) {
 
 function whistleFoul(match, tackler, victim, hooks) {
   const e = match.episode;
+  const human = tackler.id === ACTIVE_ID;
   e.pressTime = 0;
   e.lunge = false;
   e.lungeMiss = false;
   startPose(victim,'fall',.89);
-  action(match, 'fouls', -.24, 'Попал в соперника сзади, мяч был за пределами отбора.', 'foul');
-  const ownDepth = relativeX(match, victim.x);
+  if (human) action(match, 'fouls', -.24, 'Попал в соперника сзади, мяч был за пределами отбора.', 'foul');
+  else addEvent(match, 'foul', tackler.name + ' нарушил правила', tackler.side);
+  const ownDepth = scaledX(attackFor(match, tackler.side), victim.x);
   const stoppingAttack = ownDepth < 36 && Math.hypot(victim.vx, victim.vy) > 4;
   const direct = e.slideTime > 0 && stoppingAttack && Math.hypot(tackler.vx,tackler.vy)>6 && distance(victim,match.ball)<1.5;
-  const red = direct || (match.stats.yellowCards ?? 0) > 0;
-  const caution = direct || stoppingAttack || match.stats.fouls >= 2 || e.slideTime>0;
+  const row = ensureTeamStats(match)[tackler.side];
+  const priorYellows = human ? match.stats.yellowCards ?? 0 : row.yellowCards;
+  const priorFouls = human ? match.stats.fouls ?? 0 : row.fouls;
+  const red = direct || priorYellows > 0;
+  const caution = direct || stoppingAttack || priorFouls >= 2 || e.slideTime>0;
   const ownBox = ownDepth < 16.5 && Math.abs(victim.y - H / 2) < 20.15;
   if (caution) {
-    if (!direct) action(match, 'yellowCards', -.15, red ? 'Второе предупреждение за удар сзади.' : 'Предупреждение за срыв атаки.', 'yellow');
+    if (!direct) {
+      const text = red ? 'Второе предупреждение · удаление' : 'Предупреждение за срыв атаки.';
+      if (human) action(match, 'yellowCards', -.15, text, 'yellow');
+      else addEvent(match, 'yellow', text, tackler.side);
+    }
     if (red) {
-      action(match, 'redCards', -.55, direct ? 'Прямая красная за опасный подкат сзади.' : 'Удалён после второго предупреждения.', 'red');
-      match.sentOff = match.minute;
-      match.onPitch = false;
+      const text = direct ? 'Прямая красная за опасный подкат сзади.' : 'Удалён после второго предупреждения.';
+      if (human) action(match, 'redCards', -.55, text, 'red');
+      else addEvent(match, 'red', text, tackler.side);
+      if (human) {
+        match.sentOff = match.minute;
+        match.onPitch = false;
+      }
       match.players = match.players.filter(player => player.id !== tackler.id);
-      updateMinutes(match);
+      if (human) updateMinutes(match);
     }
   }
   const dir = attackFor(match, victim.side);
@@ -2043,6 +2184,10 @@ function receiveBall(match, player, hooks, type = 'receive') {
     hooks.checkpoint?.(match);
     return;
   }
+  const team = ensureTeamStats(match)[player.side];
+  if (pass && sameSide) team.passesCompleted++;
+  if (type === 'tackle') team.tackles++;
+  if (pass && !sameSide) team.interceptions++;
   const controlled = player.id === ACTIVE_ID;
   const buffer = match.bufferedKick;
   if (buffer && (!controlled || !sameSide || buffer.from !== flight.from)) match.bufferedKick = null;
@@ -2130,9 +2275,11 @@ function keeperSave(match, keeper, hooks) {
   const speed = Math.hypot(ball.vx, ball.vy);
   const check = nextRandom(match);
   const parry = speed > 26 && check < clamp(.73-((keeper.level??60)-60)*.006,.49,.79);
-  if (firing?.id===ACTIVE_ID && ball.flight?.kind==='shot' && !ball.flight.onTarget) {
+  if (ball.flight?.kind==='shot' && !ball.flight.onTarget) {
     ball.flight.onTarget=true;
-    match.stats.onTarget=(match.stats.onTarget||0)+1;
+    ensureTeamStats(match)[ball.flight.side].shotsOnTarget++;
+    ensureTeamStats(match)[keeper.side].saves++;
+    if (firing?.id===ACTIVE_ID) match.stats.onTarget=(match.stats.onTarget||0)+1;
   }
   const text = parry ? 'Вратарь отбивает мяч' : 'Вратарь фиксирует мяч';
   addEvent(match, 'save', text, keeper.side);
@@ -2697,6 +2844,7 @@ function simulateStep(match, elapsed, hooks) {
 
 export function tickMatch(match, dt, hooks = {}) {
   if (match.phase==='fulltime' || !Number.isFinite(dt) || dt<=0) return match;
+  ensureTeamStats(match);
   const quick = match.mode==='quick';
   if (match.autopilot==null || quick) match.autopilot=quick || match.mode==='auto';
   const accelerated = quick ? 75 : 1;

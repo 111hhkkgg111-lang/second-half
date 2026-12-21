@@ -290,6 +290,10 @@ export class MatchAudio {
         this.noise(930, .51, .20, .22, { attack: .028, offset: .37 });
         this.tone(115, 47, .12, .17, { waveform: 'triangle' });
         break;
+      case 'shoulder':
+        this.noise(690, .42, .12, .19, { attack: .015, offset: .43 });
+        this.tone(96, 63, .09, .12, { waveform: 'triangle' });
+        break;
       case 'save':
         this.tone(92, 48, .125, .27, { waveform: 'triangle' });
         this.noise(620, .47, .14, .24, { attack: .005, offset: .21 });

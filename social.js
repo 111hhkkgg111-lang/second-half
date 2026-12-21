@@ -274,7 +274,9 @@ function matchContext(career, report, context) {
     competition, status, ownScore, opponentScore, penalties, derby: Boolean(derby),
     participant, minutes: report.minutes || 0, started: Boolean(report.started && participant),
     rating: report.rating || 0, totalGoals: participant ? report.goals || 0 : 0,
-    assists: participant ? report.assists || 0 : 0, contribution: scoring[0] || null,
+    assists: participant ? report.assists || 0 : 0,
+    contributions: scoring,
+    contribution: scoring.find(goal => goal.assistId === PLAYER_ID) || scoring[0] || null,
     substitution: substitution?.minute ?? null, turnoverMinute: turnover?.minute ?? null,
     turnoverText: turnover?.text || '', defensiveMinute: defending?.minute ?? null,
     defensiveText: defending?.text || '', objective: Boolean(report.objective?.completed),
@@ -302,9 +304,16 @@ function contributionPost(career, social, match) {
   const goal = event.scorerId === PLAYER_ID;
   const scorer = event.scorerName || (goal ? career.player.name : 'Партнёр');
   const assist = event.assistName || (event.assistId === PLAYER_ID ? career.player.name : '');
-  const goalLine = goal
-    ? `${minuteLabel(event.minute)} Гол забил ${career.player.name}.${assist ? ' Голевой пас отдал ' + assist + '.' : ''}`
-    : `${minuteLabel(event.minute)} Голевой пас отдал ${career.player.name}. Автор гола — ${scorer}.`;
+  const contributions = Array.isArray(match.contributions) && match.contributions.length
+    ? match.contributions : [event];
+  const goalLine = contributions.map(item => {
+    const scored = item.scorerId === PLAYER_ID;
+    const name = item.scorerName || (scored ? career.player.name : 'Партнёр');
+    const helper = item.assistName || (item.assistId === PLAYER_ID ? career.player.name : '');
+    return scored
+      ? `${minuteLabel(item.minute)} Гол забил ${career.player.name}.${helper ? ' Голевой пас отдал ' + helper + '.' : ''}`
+      : `${minuteLabel(item.minute)} Голевой пас отдал ${career.player.name}. Автор гола — ${name}.`;
+  }).join(' ');
   const entry = match.substitution === null || event.minute < match.substitution ? '' : ` Выход на замену на ${match.substitution}-й минуте.`;
   const audience = (goal ? 21 : 18) + Math.round(Math.max(0, match.rating - 6) * 12) + (match.derby ? 35 : 0)
     + (match.kind === 'cup' || match.kind === 'continental' ? 13 : 0);
